@@ -1,3 +1,6 @@
+using System;
+using System.Globalization;
+using System.Threading.Tasks;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
@@ -16,9 +19,22 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IClientState ClientState { get; private set; } = null!;
     [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
     [PluginService] internal static IFramework Framework { get; private set; } = null!;
+    [PluginService] internal static IChatGui ChatGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     private const string CommandName = "/nekobox";
+    private const string CommandAlias = "/nbx";
+    /// <summary>Shown by the Commands button. Keep in step with <see cref="OnCommand"/>.</summary>
+    internal static readonly (string Command, string Description)[] CommandList =
+    [
+        ("/nbx", "Open or close this window."),
+        ("/nbx s <command>", "Send a command to every other member, such as /nbx s /p hello. Host only."),
+        ("/nbx wait <seconds>", $"Wait before sending the next command, such as /nbx wait 2.2. Up to {MaxWaitSeconds} seconds. Host only."),
+    ];
+
+    private const double MaxWaitSeconds = 60;
+    private const string Usage = "Use /nekobox to open the window, /nekobox s <command> to send a command, or /nekobox wait <seconds> to delay the next one.";
+    private const string HostOnly = "Only the host of a lobby can do that.";
 
     public Configuration Configuration { get; init; }
     public LobbyClient Lobby { get; init; }
@@ -27,6 +43,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly CommandRunner commandRunner;
     private readonly ConfigWindow configWindow;
     private readonly MainWindow mainWindow;
+    private readonly bool ownsAlias;
 
     public Plugin()
     {
@@ -41,8 +58,18 @@ public sealed class Plugin : IDalamudPlugin
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open the NekoBox lobby window."
+            HelpMessage = "Open the NekoBox lobby window.\n/nekobox s <command> → Send a command to every lobby member, such as /nekobox s /p hello\n/nekobox wait <seconds> → Wait before sending the next command, such as /nekobox wait 2.2"
         });
+
+        // Another plugin may already use the short name. Only remove it later if it is ours.
+        ownsAlias = CommandManager.AddHandler(CommandAlias, new CommandInfo(OnCommand)
+        {
+            HelpMessage = $"Short for {CommandName}."
+        });
+        if (!ownsAlias)
+        {
+            Log.Warning($"{CommandAlias} is taken by another plugin. Use {CommandName} instead.");
+        }
 
         PluginInterface.UiBuilder.Draw += windowSystem.Draw;
         PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
@@ -57,6 +84,11 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
         CommandManager.RemoveHandler(CommandName);
+        if (ownsAlias)
+        {
+            CommandManager.RemoveHandler(CommandAlias);
+        }
+
         windowSystem.RemoveAllWindows();
 
         commandRunner.Dispose();
@@ -72,7 +104,68 @@ public sealed class Plugin : IDalamudPlugin
     public void ToggleConfigUi() => configWindow.Toggle();
     public void ToggleMainUi() => mainWindow.Toggle();
 
-    private void OnCommand(string command, string args) => ToggleMainUi();
+    private void OnCommand(string command, string args)
+    {
+        var parts = args.Trim().Split(' ', 2);
+        if (parts[0].Length == 0)
+        {
+            ToggleMainUi();
+        }
+        else if (parts[0].Equals("s", StringComparison.OrdinalIgnoreCase))
+        {
+            SendToMembers(parts.Length > 1 ? parts[1] : "");
+        }
+        else if (parts[0].Equals("wait", StringComparison.OrdinalIgnoreCase))
+        {
+            WaitBeforeNext(parts.Length > 1 ? parts[1] : "");
+        }
+        else
+        {
+            ChatGui.PrintError(Usage, "NekoBox");
+        }
+    }
+
+    private void SendToMembers(string text)
+    {
+        if (CommandText.Normalize(text) is not { } command)
+        {
+            ChatGui.PrintError(Usage, "NekoBox");
+        }
+        else if (Lobby.State is not { IsHost: true })
+        {
+            ChatGui.PrintError(HostOnly, "NekoBox");
+        }
+        else
+        {
+            _ = SendAndReport(command);
+        }
+    }
+
+    private void WaitBeforeNext(string text)
+    {
+        // Always a decimal point, whatever the PC's language, so that shared macros work for everyone.
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+            || seconds is not (> 0 and <= MaxWaitSeconds))
+        {
+            ChatGui.PrintError($"Give a wait of up to {MaxWaitSeconds} seconds, such as /nekobox wait 2.2", "NekoBox");
+        }
+        else if (Lobby.State is not { IsHost: true })
+        {
+            ChatGui.PrintError(HostOnly, "NekoBox");
+        }
+        else
+        {
+            Lobby.Wait(TimeSpan.FromSeconds(seconds));
+        }
+    }
+
+    private async Task SendAndReport(string command)
+    {
+        if (await Lobby.SendCommand(command) is { } error)
+        {
+            await Framework.RunOnFrameworkThread(() => ChatGui.PrintError($"Not sent: {error}", "NekoBox"));
+        }
+    }
 
     private void OnLogout(int type, int code) => Lobby.Leave();
 }

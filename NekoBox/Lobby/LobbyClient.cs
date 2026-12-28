@@ -46,6 +46,8 @@ public sealed class LobbyClient : IDisposable
     private volatile string? error;
     private volatile LobbyStatus status;
     private int busy;
+    private Task<string?> lastSend = Task.FromResult<string?>(null);
+    private CancellationTokenSource sendCancel = new();
 
     public LobbyClient(Action<Exception, string> logError)
     {
@@ -79,7 +81,54 @@ public sealed class LobbyClient : IDisposable
 
     public void Remove(string memberId) => Call(nameof(ILobbyHub.RemoveMember), memberId);
 
-    public void SendCommand(string command) => Call(nameof(ILobbyHub.SendCommand), command);
+    /// <summary>
+    /// Sends a command to every member. Unlike the other calls it is never skipped for being busy: sends wait for each
+    /// other, so a macro's lines arrive in order. Returns the reason if it failed, otherwise null.
+    /// </summary>
+    public Task<string?> SendCommand(string command)
+    {
+        error = null;
+        lock (sync)
+        {
+            var connection = hub;
+            return Enqueue(_ => Invoke(connection, nameof(ILobbyHub.SendCommand), command));
+        }
+    }
+
+    /// <summary>Holds back every command sent after this one.</summary>
+    public void Wait(TimeSpan delay)
+    {
+        lock (sync)
+        {
+            _ = Enqueue(token => Task.Delay(delay, token));
+        }
+    }
+
+    /// <summary>Call with the lock held. Whatever is still waiting when the lobby ends is dropped without an error.</summary>
+    private Task<string?> Enqueue(Func<CancellationToken, Task> work)
+    {
+        var previous = lastSend;
+        var token = sendCancel.Token;
+        return lastSend = Task.Run(async () =>
+        {
+            await previous;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                await work(token);
+                return null;
+            }
+            catch (Exception) when (token.IsCancellationRequested)
+            {
+                return null;
+            }
+            catch (Exception ex)
+            {
+                logError(ex, "Could not send a command.");
+                return error = Describe(ex);
+            }
+        });
+    }
 
     /// <summary>Unlike the other calls this is never skipped for being busy.</summary>
     public void Leave() => _ = Task.Run(LeaveAsync);
@@ -146,7 +195,7 @@ public sealed class LobbyClient : IDisposable
         }
     }
 
-    private void Call(string method, string argument) => Run(async () =>
+    private void Call(string method, string argument) => Run(() =>
     {
         HubConnection? connection;
         lock (sync)
@@ -154,6 +203,11 @@ public sealed class LobbyClient : IDisposable
             connection = hub;
         }
 
+        return Invoke(connection, method, argument);
+    });
+
+    private static async Task Invoke(HubConnection? connection, string method, string argument)
+    {
         if (connection?.State != HubConnectionState.Connected)
         {
             throw new InvalidOperationException("Not connected.");
@@ -161,7 +215,7 @@ public sealed class LobbyClient : IDisposable
 
         using var timeout = new CancellationTokenSource(CallTimeout);
         await connection.InvokeAsync(method, argument, timeout.Token);
-    });
+    }
 
     private void Run(Func<Task> work)
     {
@@ -292,6 +346,11 @@ public sealed class LobbyClient : IDisposable
             hub = null;
             state = null;
             status = LobbyStatus.Disconnected;
+
+            // Commands and waits queued for the old lobby must not leak into the next one.
+            sendCancel.Cancel();
+            sendCancel = new CancellationTokenSource();
+            lastSend = Task.FromResult<string?>(null);
             return connection;
         }
     }

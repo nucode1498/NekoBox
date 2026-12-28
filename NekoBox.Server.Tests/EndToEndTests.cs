@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Hosting;
@@ -71,22 +72,52 @@ public sealed class EndToEndTests : IDisposable
         await Until(() => member.State is not null && !member.IsBusy && host.State!.Pending.Count == 1, "join request");
         Assert.False(member.State!.IsApproved);
 
-        host.SendCommand("/p too early");
-        await Until(() => !host.IsBusy, "first command sent");
+        Assert.Null(await host.SendCommand("/p too early"));
         host.Approve(host.State!.Pending[0].Id);
         await Until(() => !host.IsBusy && member.State is { IsApproved: true }, "approval");
 
-        host.SendCommand("/p hello");
-        await Until(() => !host.IsBusy && !received.IsEmpty, "command received");
+        Assert.Null(await host.SendCommand("/p hello"));
+        await Until(() => !received.IsEmpty, "command received");
         Assert.Equal(["/p hello"], received);
 
-        member.SendCommand("/p not the host");
-        await Until(() => member.Error is not null, "refusal");
+        Assert.Equal("Only the host can do that.", await member.SendCommand("/p not the host"));
         Assert.Equal("Only the host can do that.", member.Error);
+
+        // A macro sends its lines at once. All must arrive, in order.
+        string[] macro = ["/p one", "/p two", "/p three", "/p four", "/p five"];
+        Assert.All(await Task.WhenAll(macro.Select(host.SendCommand)), Assert.Null);
+        await Until(() => received.Count == 6, "macro received");
+        Assert.Equal(macro, received.Skip(1));
 
         host.Remove(host.State!.Members.Single(m => !m.IsHost).Id);
         await Until(() => member.State is null, "removal");
         Assert.Equal("The host removed you.", member.Error);
+    }
+
+    [Fact]
+    public async Task WaitDelaysOnlyLaterCommandsAndEndsWithTheLobby()
+    {
+        var host = NewClient();
+        host.Create(url, new MemberInfo("Host Cat", "Gilgamesh"));
+        await Until(() => host.State is not null && !host.IsBusy, "lobby created");
+
+        var clock = Stopwatch.StartNew();
+        var before = host.SendCommand("/p before");
+        host.Wait(TimeSpan.FromSeconds(1));
+        var after = host.SendCommand("/p after");
+        Assert.Null(await before);
+        Assert.True(clock.ElapsedMilliseconds < 900, "The first command should not wait.");
+        Assert.Null(await after);
+        Assert.True(clock.ElapsedMilliseconds >= 950, "The second command should wait.");
+
+        host.Wait(TimeSpan.FromSeconds(60));
+        var dropped = host.SendCommand("/p dropped");
+        host.Leave();
+        Assert.Null(await dropped.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+
+        host.Create(url, new MemberInfo("Host Cat", "Gilgamesh"));
+        await Until(() => host.State is not null && !host.IsBusy, "second lobby created");
+        Assert.Null(await host.SendCommand("/p prompt").WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -124,7 +155,7 @@ public sealed class EndToEndTests : IDisposable
         await Until(() => host.State!.Members.Any(m => !m.IsOnline), "member shown offline");
         await Until(() => member.Status == LobbyStatus.Connected && host.State!.Members.All(m => m.IsOnline), "rejoin");
 
-        host.SendCommand("/p welcome back");
+        Assert.Null(await host.SendCommand("/p welcome back"));
         await Until(() => !received.IsEmpty, "command after rejoin");
     }
 

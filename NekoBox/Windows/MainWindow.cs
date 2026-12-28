@@ -75,12 +75,39 @@ public class MainWindow : Window
             }
         }
 
+        DrawMenu();
+
+        ImGui.TextWrapped(lobby.IsBusy ? "Connecting... This can take a minute if the server was asleep." : $"Server: {plugin.Configuration.ServerUrl}");
+    }
+
+    private void DrawMenu()
+    {
         if (ImGui.Button("Settings"))
         {
             plugin.ToggleConfigUi();
         }
 
-        ImGui.TextWrapped(lobby.IsBusy ? "Connecting... This can take a minute if the server was asleep." : $"Server: {plugin.Configuration.ServerUrl}");
+        ImGui.SameLine();
+        if (ImGui.Button("Commands"))
+        {
+            ImGui.OpenPopup("commands");
+        }
+
+        using var popup = ImRaii.Popup("commands");
+        if (!popup)
+        {
+            return;
+        }
+
+        using var wrap = ImRaii.TextWrapPos(320 * ImGuiHelpers.GlobalScale);
+        foreach (var (command, description) in Plugin.CommandList)
+        {
+            ImGui.TextColored(ImGuiColors.DalamudYellow, command);
+            ImGui.TextWrapped(description);
+            ImGui.Spacing();
+        }
+
+        ImGui.TextDisabled("/nekobox works in place of /nbx.");
     }
 
     private void DrawLobby(LobbyState state)
@@ -99,11 +126,7 @@ public class MainWindow : Window
             lobby.Leave();
         }
 
-        ImGui.SameLine();
-        if (ImGui.Button("Settings"))
-        {
-            plugin.ToggleConfigUi();
-        }
+        DrawMenu();
 
         if (lobby.Status == LobbyStatus.Reconnecting)
         {
@@ -143,14 +166,14 @@ public class MainWindow : Window
         ImGui.SameLine();
 
         var command = CommandText.Normalize(commandInput);
-        using (ImRaii.Disabled(lobby.IsBusy || command is null))
+        using (ImRaii.Disabled(command is null))
         {
             submitted |= ImGui.Button("Send");
         }
 
-        if (submitted && !lobby.IsBusy && command is not null)
+        if (submitted && command is not null)
         {
-            lobby.SendCommand(command);
+            _ = lobby.SendCommand(command);
             commandInput = "";
         }
     }

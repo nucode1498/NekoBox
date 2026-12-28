@@ -33,7 +33,7 @@ dotnet run --project NekoBox.Server -c Release    # http://localhost:5210; see R
 - Clients send calls (`ILobbyHub`) and learn the results only from callbacks (`ILobbyClient`). Each `LobbyState` is a full snapshot for one recipient; clients drop any that is not newer than what they have.
 - A client identifies itself with a random session key, sent as the bearer token. Treat it as a password: never log it or send it to other members, who see a separate public id.
 - A dropped member keeps their place for `Protocol.ReconnectGrace`. The lobby closes when the host leaves or runs out of that time.
-- The server listens on loopback unless `Hosted` is true, which the `Dockerfile` sets. It rate limits hub connections by `CF-Connecting-IP`, which is only trustworthy behind Cloudflare: the tunnel is, and Render reportedly is. To recheck, compare `/ip` with your real address.
+- The server listens on loopback unless `Hosted` is true, which the `Dockerfile` sets. It rate limits hub connections by `CF-Connecting-IP`, which is only trustworthy behind Cloudflare: the tunnel and Render both are (Render checked 2026-12-28). For any other host, compare `/ip` with your real address.
 - `/` is the health check. Keep it outside the rate limit, or Render will restart the server.
 - Lobbies are in memory, so run exactly one instance. Every restart or deploy closes them.
 - Plugin and server share `NekoBox.Common`, so a protocol change means updating both together. There is no version check yet.
