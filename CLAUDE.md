@@ -41,7 +41,8 @@ dotnet run --project NekoBox.Server -c Release    # http://localhost:5210; see R
 ## Publishing
 
 - A push to `master` with `[PUSH]` in a commit message publishes the package to `plugins/NekoBox` in `nucode1498/MyDalamudPlugins`. Never put `[PUSH]` in a commit message unless the user asks for a release.
-- The workflow does not update `pluginmaster.json` in that repo, which is the index Dalamud reads. For a release, bump `<Version>` in `NekoBox.csproj` and set the matching `AssemblyVersion` in `pluginmaster.json` by hand. Mirror changes to the name, description or API level there too.
+- The same commit updates the NekoBox entry in `pluginmaster.json`, the index Dalamud reads, from the built manifest. Icon and download links there are kept as they are.
+- For a release, bump `<Version>` in `NekoBox.csproj`, or Dalamud will not offer the update.
 - Manifest fields live in `NekoBox.csproj`; `NekoBox.json` is generated.
 - `InternalName` comes from the assembly name. Do not rename the assembly.
 

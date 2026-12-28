@@ -63,4 +63,4 @@ The Dalamud package, including `latest.zip`, is created under `NekoBox/bin/x64/R
 
 ## Publish
 
-The GitHub Actions workflow builds on pushes to `master` and can also be run manually to produce a downloadable build artifact. To publish the package to the plugin repository, push a commit to `master` with `[PUSH]` in its commit message. Publishing requires a repository secret named `PAT` with write access to `nucode1498/MyDalamudPlugins`.
+The GitHub Actions workflow builds on pushes to `master` and can also be run manually to produce a downloadable build artifact. To publish the package to the plugin repository, push a commit to `master` with `[PUSH]` in its commit message. Publishing requires a repository secret named `PAT` with write access to `nucode1498/MyDalamudPlugins`. The workflow also updates the version and description in that repository's `pluginmaster.json`. Raise `<Version>` in `NekoBox/NekoBox.csproj` first, or Dalamud will not offer the update.

@@ -59,6 +59,24 @@ jobs:
         name: NekoBox
         path: plugins/NekoBox
 
+    # In the same commit as the package, so Dalamud never sees one without the other.
+    - name: Update plugin index
+      shell: pwsh
+      run: |
+        $manifest = Get-Content -Raw plugins/NekoBox/NekoBox.json | ConvertFrom-Json
+        $index = @(Get-Content -Raw pluginmaster.json | ConvertFrom-Json)
+        $entry = @($index | Where-Object InternalName -eq $manifest.InternalName)
+        if ($entry.Count -ne 1) {
+          throw "Expected one $($manifest.InternalName) entry in pluginmaster.json, found $($entry.Count)."
+        }
+        if ($entry[0].AssemblyVersion -eq $manifest.AssemblyVersion) {
+          Write-Output "::warning::Version $($manifest.AssemblyVersion) is already published. Dalamud only offers an update when the version goes up."
+        }
+        foreach ($field in "Author", "Name", "Punchline", "Description", "AssemblyVersion", "DalamudApiLevel", "ApplicableVersion", "RepoUrl") {
+          $entry[0].$field = $manifest.$field
+        }
+        ConvertTo-Json -InputObject $index -Depth 10 | Set-Content pluginmaster.json
+
     - name: Commit plugin package
       uses: EndBug/add-and-commit@v9
       with:
