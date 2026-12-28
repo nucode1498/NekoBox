@@ -20,7 +20,7 @@ public class MainWindow : Window
     {
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(375, 330),
+            MinimumSize = new Vector2(180, 120),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
 
@@ -63,7 +63,7 @@ public class MainWindow : Window
 
             ImGui.SetNextItemWidth(160 * ImGuiHelpers.GlobalScale);
             ImGui.InputTextWithHint("##code", "XXXX-XXXX-XXXX", ref codeInput, 32);
-            ImGui.SameLine();
+            SameLineIfRoom("Join");
 
             var code = JoinCode.Normalize(codeInput);
             using (ImRaii.Disabled(code is null))
@@ -87,7 +87,7 @@ public class MainWindow : Window
             plugin.ToggleConfigUi();
         }
 
-        ImGui.SameLine();
+        SameLineIfRoom("Commands");
         if (ImGui.Button("Commands"))
         {
             ImGui.OpenPopup("commands");
@@ -114,14 +114,15 @@ public class MainWindow : Window
     {
         ImGui.AlignTextToFramePadding();
         ImGui.Text($"Code: {JoinCode.Format(state.Code)}");
-        ImGui.SameLine();
+        SameLineIfRoom("Copy");
         if (ImGui.Button("Copy"))
         {
             ImGui.SetClipboardText(JoinCode.Format(state.Code));
         }
 
-        ImGui.SameLine();
-        if (ImGui.Button(state.IsHost ? "Close lobby" : "Leave"))
+        var leaveLabel = state.IsHost ? "Close lobby" : "Leave";
+        SameLineIfRoom(leaveLabel);
+        if (ImGui.Button(leaveLabel))
         {
             lobby.Leave();
         }
@@ -206,20 +207,23 @@ public class MainWindow : Window
                 lobby.Approve(member.Id);
             }
 
-            ImGui.SameLine();
+            SameLineIfRoom("Decline");
             if (ImGui.SmallButton("Decline"))
             {
                 lobby.Remove(member.Id);
             }
 
-            ImGui.SameLine();
-            ImGui.Text($"{member.Name} @ {member.World}");
+            var name = $"{member.Name} @ {member.World}";
+            SameLineIfRoom(name);
+            ImGui.TextWrapped(name);
         }
     }
 
     private void DrawMember(LobbyState state, LobbyMember member)
     {
         using var id = ImRaii.PushId(member.Id);
+        var notes = (member.IsHost ? " (host)" : "") + (member.Id == state.SelfId ? " (you)" : "") + (member.IsOnline ? "" : " (offline)");
+        var name = $"{member.Name} @ {member.World}{notes}";
         if (state.IsHost && !member.IsHost)
         {
             using (ImRaii.Disabled(lobby.IsBusy))
@@ -230,10 +234,20 @@ public class MainWindow : Window
                 }
             }
 
-            ImGui.SameLine();
+            SameLineIfRoom(name);
         }
 
-        var notes = (member.IsHost ? " (host)" : "") + (member.Id == state.SelfId ? " (you)" : "") + (member.IsOnline ? "" : " (offline)");
-        ImGui.Text($"{member.Name} @ {member.World}{notes}");
+        ImGui.TextWrapped(name);
+    }
+
+    /// <summary>Puts the next item on this line, or on a new one if the window is too narrow for it.</summary>
+    private static void SameLineIfRoom(string label)
+    {
+        ImGui.SameLine();
+        var width = ImGui.CalcTextSize(label).X + (ImGui.GetStyle().FramePadding.X * 2);
+        if (ImGui.GetContentRegionAvail().X < width)
+        {
+            ImGui.NewLine();
+        }
     }
 }
