@@ -4,7 +4,8 @@ services:
     name: nekobox
     runtime: docker
     plan: free
-    region: oregon
+    # Closest to the players (Florida and New York). Render cannot change this on an existing service.
+    region: virginia
     healthCheckPath: /
     # Every deploy closes all lobbies, so only deploy when the server itself changes.
     buildFilter:
