@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Colors;
@@ -11,6 +12,8 @@ namespace NekoBox.Windows;
 
 public class MainWindow : Window
 {
+    private const float BackgroundOpacity = 0.2f;
+
     private readonly Plugin plugin;
     private readonly LobbyClient lobby;
     private string codeInput = "";
@@ -30,6 +33,8 @@ public class MainWindow : Window
 
     public override void Draw()
     {
+        DrawBackground();
+
         if (lobby.Error is { } error)
         {
             using var color = ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudRed);
@@ -44,6 +49,23 @@ public class MainWindow : Window
         {
             DrawLanding();
         }
+    }
+
+    /// <summary>Draws the cat faintly behind everything, centred and as large as fits. It stays put when scrolling.</summary>
+    private static void DrawBackground()
+    {
+        var image = Plugin.TextureProvider.GetFromManifestResource(typeof(Plugin).Assembly, "cat.png").GetWrapOrDefault();
+        if (image is null)
+        {
+            return;
+        }
+
+        var titleBar = new Vector2(0, ImGui.GetFrameHeight());
+        var area = ImGui.GetWindowSize() - titleBar;
+        var size = image.Size * MathF.Min(area.X / image.Size.X, area.Y / image.Size.Y);
+        var start = ImGui.GetWindowPos() + titleBar + ((area - size) / 2);
+        var tint = ImGui.GetColorU32(new Vector4(1, 1, 1, BackgroundOpacity));
+        ImGui.GetWindowDrawList().AddImage(image.Handle, start, start + size, Vector2.Zero, Vector2.One, tint);
     }
 
     private void DrawLanding()
@@ -107,7 +129,7 @@ public class MainWindow : Window
             ImGui.Spacing();
         }
 
-        ImGui.TextDisabled("/nekobox works in place of /nbx.");
+        ImGui.TextDisabled("/nekobox works in place of /nb.");
     }
 
     private void DrawLobby(LobbyState state)

@@ -8,6 +8,7 @@ A Dalamud (FFXIV) plugin for multiboxing over the internet. A host creates a lob
 
 - `NekoBox/`: the plugin. `Lobby/LobbyClient.cs` is the network client (keep it free of Dalamud types, the tests compile it), `Lobby/CommandRunner.cs` runs the host's commands, `Windows/` is the UI.
 - `NekoBox.Common/`: the protocol shared by plugin and server (hub interfaces, records, join codes, command validation).
+- `Data/cat.png`: the window background, embedded in the plugin. The plugin list icon is a separate copy in `MyDalamudPlugins`.
 - `NekoBox.Server/`: ASP.NET Core SignalR server. `LobbyStore.cs` holds all lobby rules in memory, `LobbyHub.cs` exposes them.
 - `NekoBox.Server.Tests/`: store tests, plus end-to-end tests using the real client and server.
 - `MeowNET/`, `MeowNET.csproj`, `Properties/`: ILSpy output of MeowNET 0.0.0.2. Local reference only: gitignored and not in the solution, so absent from a fresh clone. See below.

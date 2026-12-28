@@ -21,17 +21,18 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IClientState ClientState { get; private set; } = null!;
     [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
     [PluginService] internal static IFramework Framework { get; private set; } = null!;
+    [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
     [PluginService] internal static IChatGui ChatGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     private const string CommandName = "/nekobox";
-    private const string CommandAlias = "/nbx";
+    private const string CommandAlias = "/nb";
     /// <summary>Shown by the Commands button. Keep in step with <see cref="OnCommand"/>.</summary>
     internal static readonly (string Command, string Description)[] CommandList =
     [
-        ("/nbx", "Open or close this window."),
-        ("/nbx s <command>", "Send a command to every other member, such as /nbx s /p hello. Host only."),
-        ("/nbx wait <seconds>", $"Wait before sending the next command, such as /nbx wait 2.2. Up to {MaxWaitSeconds} seconds. Host only."),
+        ("/nb", "Open or close this window."),
+        ("/nb s <command>", "Send a command to every other member, such as /nb s /p hello. Host only."),
+        ("/nb wait <seconds>", $"Wait before sending the next command, such as /nb wait 2.2. Up to {MaxWaitSeconds} seconds. Host only."),
     ];
 
     private const double MaxWaitSeconds = 60;

@@ -8,7 +8,7 @@ NekoBox is a Dalamud plugin for multiboxing. A host creates a lobby, others join
 | `/nekobox s /p hello` | Host only: every other member enters `/p hello` in chat |
 | `/nekobox wait 2.2` | Host only: waits 2.2 seconds before sending the next command (60 at most) |
 
-`/nbx` is short for `/nekobox`. Sending works in game macros too.
+`/nb` is short for `/nekobox`. Sending works in game macros too.
 
 It uses the server at `https://nekobox-iwn7.onrender.com` unless you change it in Settings. To run your own, see below.
 
