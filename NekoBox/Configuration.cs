@@ -10,7 +10,7 @@ public class Configuration : IPluginConfiguration
 {
     public int Version { get; set; } = 0;
 
-    public string ServerUrl { get; set; } = "http://localhost:5210";
+    public string ServerUrl { get; set; } = "https://nekobox-iwn7.onrender.com";
 
     /// <summary>Off by default: running a host's commands is something each player opts into.</summary>
     public bool RunHostCommands { get; set; }

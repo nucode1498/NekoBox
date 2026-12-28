@@ -2,7 +2,7 @@
 
 NekoBox is a Dalamud plugin for multiboxing. A host creates a lobby, others join it with a code, and the host can send chat commands to every member who allows them. Open it in game with `/nekobox`.
 
-It needs a NekoBox server that all players can reach. The server is in this repository.
+It uses the server at `https://nekobox-iwn7.onrender.com` unless you change it in Settings. To run your own, see below.
 
 ## Run the server on your PC
 
@@ -25,7 +25,7 @@ cloudflared tunnel --url http://localhost:5210
 
 Lobbies are kept in memory, so restarting the server closes them.
 
-## Host the server on Render
+## Host your own server on Render
 
 Render's free plan gives the server a fixed HTTPS address, so it needs no tunnel or PC left on. `render.yaml` holds the settings.
 

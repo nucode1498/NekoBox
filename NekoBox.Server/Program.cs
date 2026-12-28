@@ -41,7 +41,7 @@ builder.Services.AddRateLimiter(options =>
     // Cloudflare sets this header itself, so callers cannot fake it while the server is only reachable through it.
     options.AddPolicy(connectLimit, context =>
         RateLimitPartition.GetFixedWindowLimiter(
-            context.Request.Headers["CF-Connecting-IP"].FirstOrDefault() ?? "local",
+            ClientIp(context) ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
 });
 
@@ -50,8 +50,12 @@ app.UseRateLimiter();
 
 // Also the health check, so it must stay outside the rate limit.
 app.MapGet("/", () => "NekoBox server is running.");
+// Shows callers only their own address, to check that rate limiting tells them apart on a new host.
+app.MapGet("/ip", (HttpContext context) => ClientIp(context) ?? "unknown");
 app.MapHub<LobbyHub>(Protocol.HubPath, options => options.Transports = HttpTransportType.WebSockets)
     .RequireRateLimiting(connectLimit);
 app.Run();
+
+static string? ClientIp(HttpContext context) => context.Request.Headers["CF-Connecting-IP"].FirstOrDefault();
 
 public partial class Program;

@@ -139,6 +139,15 @@ public sealed class EndToEndTests : IDisposable
     }
 
     [Fact]
+    public async Task IpShowsTheAddressUsedForRateLimiting()
+    {
+        using var http = new HttpClient();
+        Assert.Equal("unknown", await http.GetStringAsync(url + "/ip", TestContext.Current.CancellationToken));
+        http.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.9");
+        Assert.Equal("203.0.113.9", await http.GetStringAsync(url + "/ip", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task HealthCheckIsNotRateLimited()
     {
         using var http = new HttpClient();
