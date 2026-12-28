@@ -57,6 +57,9 @@ public sealed class LobbyClient : IDisposable
     /// <summary>Raised on a background thread when the host sends a command.</summary>
     public event Action<string>? OnCommand;
 
+    /// <summary>Raised on a background thread once the server has accepted a command from <see cref="SendCommand"/>.</summary>
+    public event Action<string>? OnSent;
+
     public LobbyState? State => state;
     public string? Error => error;
     public LobbyStatus Status => status;
@@ -91,7 +94,11 @@ public sealed class LobbyClient : IDisposable
         lock (sync)
         {
             var connection = hub;
-            return Enqueue(_ => Invoke(connection, nameof(ILobbyHub.SendCommand), command));
+            return Enqueue(async _ =>
+            {
+                await Invoke(connection, nameof(ILobbyHub.SendCommand), command);
+                OnSent?.Invoke(command);
+            });
         }
     }
 

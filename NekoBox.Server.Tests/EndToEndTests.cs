@@ -101,6 +101,8 @@ public sealed class EndToEndTests : IDisposable
         host.Create(url, new MemberInfo("Host Cat", "Gilgamesh"));
         await Until(() => host.State is not null && !host.IsBusy, "lobby created");
 
+        var sent = new ConcurrentQueue<string>();
+        host.OnSent += sent.Enqueue;
         var clock = Stopwatch.StartNew();
         var before = host.SendCommand("/p before");
         host.Wait(TimeSpan.FromSeconds(1));
@@ -114,6 +116,8 @@ public sealed class EndToEndTests : IDisposable
         var dropped = host.SendCommand("/p dropped");
         host.Leave();
         Assert.Null(await dropped.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+
+        Assert.Equal(["/p before", "/p after"], sent); // Dropped commands are never reported as sent.
 
         host.Create(url, new MemberInfo("Host Cat", "Gilgamesh"));
         await Until(() => host.State is not null && !host.IsBusy, "second lobby created");

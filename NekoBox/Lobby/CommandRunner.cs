@@ -72,6 +72,7 @@ public sealed class CommandRunner : IDisposable
         else if (!IsAllowed(command))
         {
             Plugin.Log.Warning($"Refused a command from the host that is not on the allowed list: {command}");
+            Plugin.PrintEcho($"Blocked, not on your allowed list: {command}");
         }
         else
         {
@@ -96,6 +97,7 @@ public sealed class CommandRunner : IDisposable
             }
 
             Plugin.Log.Information($"Running a command from the host: {command}");
+            Plugin.PrintEcho($"From the host: {command}");
             UIModule.Instance()->ProcessChatBoxEntry(text);
         }
         finally

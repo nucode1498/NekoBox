@@ -1,7 +1,9 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using Dalamud.Game.Command;
+using Dalamud.Game.Text;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
@@ -50,6 +52,7 @@ public sealed class Plugin : IDalamudPlugin
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Lobby = new LobbyClient((ex, message) => Log.Error(ex, message));
         commandRunner = new CommandRunner(Configuration, Lobby);
+        Lobby.OnSent += OnSent;
 
         configWindow = new ConfigWindow(Configuration);
         mainWindow = new MainWindow(this);
@@ -91,6 +94,7 @@ public sealed class Plugin : IDalamudPlugin
 
         windowSystem.RemoveAllWindows();
 
+        Lobby.OnSent -= OnSent;
         commandRunner.Dispose();
         Lobby.Dispose();
     }
@@ -137,7 +141,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         else
         {
-            _ = SendAndReport(command);
+            Send(command);
         }
     }
 
@@ -157,6 +161,20 @@ public sealed class Plugin : IDalamudPlugin
         {
             Lobby.Wait(TimeSpan.FromSeconds(seconds));
         }
+    }
+
+    /// <summary>Sends a command to every other member and reports the outcome in chat.</summary>
+    public void Send(string command) => _ = SendAndReport(command);
+
+    /// <summary>Shows a line in the echo channel, which only this player sees. Call on the framework thread.</summary>
+    internal static void PrintEcho(string text) =>
+        ChatGui.Print(new XivChatEntry { Type = XivChatType.Echo, Message = $"[NekoBox] {text}" });
+
+    private void OnSent(string command)
+    {
+        var count = Lobby.State?.Members.Count(m => !m.IsHost && m.IsOnline) ?? 0;
+        Framework.RunOnFrameworkThread(() => PrintEcho(
+            count == 0 ? $"Nobody is here to receive: {command}" : $"Sent to {count} {(count == 1 ? "member" : "members")}: {command}"));
     }
 
     private async Task SendAndReport(string command)

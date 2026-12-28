@@ -69,7 +69,7 @@ public class ConfigWindow : Window
             return;
         }
 
-        ImGui.Text("Allowed commands, one per line");
+        ImGui.TextWrapped("Allowed commands, one per line. Anything after the command is accepted, so /autofollow allows any name.");
         ImGui.InputTextMultiline("##allowed", ref allowedCommands, 2048, new Vector2(-1, 100 * ImGuiHelpers.GlobalScale));
         if (ImGui.IsItemDeactivatedAfterEdit())
         {

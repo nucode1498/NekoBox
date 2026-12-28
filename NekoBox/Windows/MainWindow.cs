@@ -174,7 +174,7 @@ public class MainWindow : Window
 
         if (submitted && command is not null)
         {
-            _ = lobby.SendCommand(command);
+            plugin.Send(command);
             commandInput = "";
         }
     }
