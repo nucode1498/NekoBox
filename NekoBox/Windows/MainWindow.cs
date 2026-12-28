@@ -1,24 +1,22 @@
-using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.Textures;
+using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
-using Lumina.Excel.Sheets;
+using NekoBox.Common;
+using NekoBox.Lobby;
 
 namespace NekoBox.Windows;
 
-public class MainWindow : Window, IDisposable
+public class MainWindow : Window
 {
-    private readonly string goatImagePath;
     private readonly Plugin plugin;
+    private readonly LobbyClient lobby;
+    private string codeInput = "";
+    private string commandInput = "";
 
-    // We give this window a hidden ID using ##.
-    // The user will see "My Amazing Window" as window title,
-    // but for ImGui the ID is "My Amazing Window##With a hidden ID"
-    public MainWindow(Plugin plugin, string goatImagePath)
-        : base("My Amazing Window##With a hidden ID", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
+    public MainWindow(Plugin plugin) : base("NekoBox###NekoBoxMain")
     {
         SizeConstraints = new WindowSizeConstraints
         {
@@ -26,97 +24,193 @@ public class MainWindow : Window, IDisposable
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
 
-        this.goatImagePath = goatImagePath;
         this.plugin = plugin;
+        lobby = plugin.Lobby;
     }
-
-    public void Dispose() { }
 
     public override void Draw()
     {
-        ImGui.Text($"The random config bool is {plugin.Configuration.SomePropertyToBeSavedAndWithADefault}");
+        if (lobby.Error is { } error)
+        {
+            using var color = ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudRed);
+            ImGui.TextWrapped(error);
+        }
 
-        if (ImGui.Button("Show Settings"))
+        if (lobby.State is { } state)
+        {
+            DrawLobby(state);
+        }
+        else
+        {
+            DrawLanding();
+        }
+    }
+
+    private void DrawLanding()
+    {
+        if (Plugin.CurrentCharacter() is not { } character)
+        {
+            ImGui.TextWrapped("Log in to a character to create or join a lobby.");
+            return;
+        }
+
+        using (ImRaii.Disabled(lobby.IsBusy))
+        {
+            if (ImGui.Button("Create lobby"))
+            {
+                lobby.Create(plugin.Configuration.ServerUrl, character);
+            }
+
+            ImGui.SetNextItemWidth(160 * ImGuiHelpers.GlobalScale);
+            ImGui.InputTextWithHint("##code", "XXXX-XXXX-XXXX", ref codeInput, 32);
+            ImGui.SameLine();
+
+            var code = JoinCode.Normalize(codeInput);
+            using (ImRaii.Disabled(code is null))
+            {
+                if (ImGui.Button("Join") && code is not null)
+                {
+                    lobby.Join(plugin.Configuration.ServerUrl, code, character);
+                }
+            }
+        }
+
+        if (ImGui.Button("Settings"))
         {
             plugin.ToggleConfigUi();
         }
 
-        ImGui.Spacing();
+        ImGui.TextDisabled(lobby.IsBusy ? "Connecting..." : $"Server: {plugin.Configuration.ServerUrl}");
+    }
 
-        // Normally a BeginChild() would have to be followed by an unconditional EndChild(),
-        // ImRaii takes care of this after the scope ends.
-        // This works for all ImGui functions that require specific handling, examples are BeginTable() or Indent().
-        using (var child = ImRaii.Child("SomeChildWithAScrollbar", Vector2.Zero, true))
+    private void DrawLobby(LobbyState state)
+    {
+        ImGui.AlignTextToFramePadding();
+        ImGui.Text($"Code: {JoinCode.Format(state.Code)}");
+        ImGui.SameLine();
+        if (ImGui.Button("Copy"))
         {
-            // Check if this child is drawing
-            if (child.Success)
+            ImGui.SetClipboardText(JoinCode.Format(state.Code));
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button(state.IsHost ? "Close lobby" : "Leave"))
+        {
+            lobby.Leave();
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Settings"))
+        {
+            plugin.ToggleConfigUi();
+        }
+
+        if (lobby.Status == LobbyStatus.Reconnecting)
+        {
+            ImGui.TextColored(ImGuiColors.DalamudYellow, "Reconnecting...");
+        }
+
+        if (!state.IsApproved)
+        {
+            ImGui.TextWrapped("Waiting for the host to let you in.");
+            return;
+        }
+
+        if (state.IsHost)
+        {
+            DrawCommandInput();
+            DrawPending(state);
+        }
+        else
+        {
+            DrawCommandStatus();
+        }
+
+        ImGui.Spacing();
+        ImGui.Text($"Members ({state.Members.Count}/{Protocol.MaxMembers})");
+        ImGui.Separator();
+        foreach (var member in state.Members)
+        {
+            DrawMember(state, member);
+        }
+    }
+
+    private void DrawCommandInput()
+    {
+        ImGui.SetNextItemWidth(-60 * ImGuiHelpers.GlobalScale);
+        var submitted = ImGui.InputTextWithHint(
+            "##command", "/p hello", ref commandInput, CommandText.MaxBytes, ImGuiInputTextFlags.EnterReturnsTrue);
+        ImGui.SameLine();
+
+        var command = CommandText.Normalize(commandInput);
+        using (ImRaii.Disabled(lobby.IsBusy || command is null))
+        {
+            submitted |= ImGui.Button("Send");
+        }
+
+        if (submitted && !lobby.IsBusy && command is not null)
+        {
+            lobby.SendCommand(command);
+            commandInput = "";
+        }
+    }
+
+    private void DrawCommandStatus()
+    {
+        var configuration = plugin.Configuration;
+        ImGui.TextWrapped(
+            !configuration.RunHostCommands ? "Commands from the host are ignored. Turn them on in Settings."
+            : configuration.AllowAnyCommand ? "The host can run any command on this character."
+            : "The host can run the commands on your allowed list.");
+    }
+
+    private void DrawPending(LobbyState state)
+    {
+        if (state.Pending.Count == 0)
+        {
+            return;
+        }
+
+        ImGui.Spacing();
+        ImGui.Text("Waiting for approval");
+        ImGui.Separator();
+        foreach (var member in state.Pending)
+        {
+            using var id = ImRaii.PushId(member.Id);
+            using var disabled = ImRaii.Disabled(lobby.IsBusy);
+            if (ImGui.SmallButton("Approve"))
             {
-                ImGui.Text("Have a goat:");
-                var goatImage = Plugin.TextureProvider.GetFromFile(goatImagePath).GetWrapOrDefault();
-                if (goatImage != null)
-                {
-                    using (ImRaii.PushIndent(55f))
-                    {
-                        ImGui.Image(goatImage.Handle, goatImage.Size);
-                    }
-                }
-                else
-                {
-                    ImGui.Text("Image not found.");
-                }
+                lobby.Approve(member.Id);
+            }
 
-                ImGuiHelpers.ScaledDummy(20.0f);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Decline"))
+            {
+                lobby.Remove(member.Id);
+            }
 
-                // Example for other services that Dalamud provides.
-                // PlayerState provides a wrapper filled with information about the player character.
+            ImGui.SameLine();
+            ImGui.Text($"{member.Name} @ {member.World}");
+        }
+    }
 
-                var playerState = Plugin.PlayerState;
-                if (!playerState.IsLoaded)
+    private void DrawMember(LobbyState state, LobbyMember member)
+    {
+        using var id = ImRaii.PushId(member.Id);
+        if (state.IsHost && !member.IsHost)
+        {
+            using (ImRaii.Disabled(lobby.IsBusy))
+            {
+                if (ImGui.SmallButton("Remove"))
                 {
-                    ImGui.Text("Our local player is currently not logged in.");
-                    return;
-                }
-                
-                if (!playerState.ClassJob.IsValid)
-                {
-                    ImGui.Text("Our current job is currently not valid.");
-                    return;
-                }
-                
-                ImGui.AlignTextToFramePadding();
-                ImGui.Text($"Current job:");
-                
-                // Scaling hardcoded pixel values is important, as otherwise users with HUD scales above or below 100%
-                // won't be able to see everything.
-                ImGui.SameLine(120 * ImGuiHelpers.GlobalScale);
-                
-                // Get the icon id from a known offset + the class jobs id
-                var jobIconId = 62100 + playerState.ClassJob.RowId;
-                var iconTexture = Plugin.TextureProvider.GetFromGameIcon(new GameIconLookup(jobIconId)).GetWrapOrEmpty();
-                ImGui.Image(iconTexture.Handle, new Vector2(28, 28) * ImGuiHelpers.GlobalScale);
-                
-                ImGui.SameLine();
-                
-                // If you want to see the Macro representation of this SeString use `.ToMacroString()`
-                // More info about SeStrings: https://dalamud.dev/plugin-development/sestring/
-                ImGui.Text(playerState.ClassJob.Value.Abbreviation.ToString());
-                
-                ImGui.SameLine();
-                ImGui.Text($" [Level {playerState.Level}]");
-                
-                // Example for querying Lumina, getting the name of our current area.
-                var territoryId = Plugin.ClientState.TerritoryType;
-                if (Plugin.DataManager.GetExcelSheet<TerritoryType>().TryGetRow(territoryId, out var territoryRow))
-                {
-                    ImGui.Text($"Current location:");
-                    ImGui.SameLine(120 * ImGuiHelpers.GlobalScale);
-                    ImGui.Text(territoryRow.PlaceName.Value.Name.ToString());
-                }
-                else
-                {
-                    ImGui.Text("Invalid territory.");
+                    lobby.Remove(member.Id);
                 }
             }
+
+            ImGui.SameLine();
         }
+
+        var notes = (member.IsHost ? " (host)" : "") + (member.Id == state.SelfId ? " (you)" : "") + (member.IsOnline ? "" : " (offline)");
+        ImGui.Text($"{member.Name} @ {member.World}{notes}");
     }
 }

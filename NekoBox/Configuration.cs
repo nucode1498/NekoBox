@@ -1,5 +1,7 @@
-using Dalamud.Configuration;
 using System;
+using System.Collections.Generic;
+using Dalamud.Configuration;
+using Newtonsoft.Json;
 
 namespace NekoBox;
 
@@ -8,10 +10,17 @@ public class Configuration : IPluginConfiguration
 {
     public int Version { get; set; } = 0;
 
-    public bool IsConfigWindowMovable { get; set; } = true;
-    public bool SomePropertyToBeSavedAndWithADefault { get; set; } = true;
+    public string ServerUrl { get; set; } = "http://localhost:5210";
 
-    // The below exists just to make saving less cumbersome
+    /// <summary>Off by default: running a host's commands is something each player opts into.</summary>
+    public bool RunHostCommands { get; set; }
+
+    public bool AllowAnyCommand { get; set; }
+
+    // Replace, or loading would append the saved entries to these defaults.
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+    public List<string> AllowedCommands { get; set; } = ["/echo", "/e", "/party", "/p"];
+
     public void Save()
     {
         Plugin.PluginInterface.SavePluginConfig(this);

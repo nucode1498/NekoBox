@@ -1,9 +1,10 @@
 using Dalamud.Game.Command;
+using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
-using System.IO;
-using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Services;
+using NekoBox.Common;
+using NekoBox.Lobby;
 using NekoBox.Windows;
 
 namespace NekoBox;
@@ -11,76 +12,67 @@ namespace NekoBox;
 public sealed class Plugin : IDalamudPlugin
 {
     [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
-    [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
     [PluginService] internal static ICommandManager CommandManager { get; private set; } = null!;
     [PluginService] internal static IClientState ClientState { get; private set; } = null!;
     [PluginService] internal static IPlayerState PlayerState { get; private set; } = null!;
-    [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
+    [PluginService] internal static IFramework Framework { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     private const string CommandName = "/nekobox";
 
     public Configuration Configuration { get; init; }
+    public LobbyClient Lobby { get; init; }
 
-    public readonly WindowSystem WindowSystem = new("NekoBox");
-    private ConfigWindow ConfigWindow { get; init; }
-    private MainWindow MainWindow { get; init; }
+    private readonly WindowSystem windowSystem = new("NekoBox");
+    private readonly CommandRunner commandRunner;
+    private readonly ConfigWindow configWindow;
+    private readonly MainWindow mainWindow;
 
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Lobby = new LobbyClient((ex, message) => Log.Error(ex, message));
+        commandRunner = new CommandRunner(Configuration, Lobby);
 
-        // You might normally want to embed resources and load them from the manifest stream
-        var goatImagePath = Path.Combine(PluginInterface.AssemblyLocation.Directory?.FullName!, "goat.png");
-
-        ConfigWindow = new ConfigWindow(this);
-        MainWindow = new MainWindow(this, goatImagePath);
-
-        WindowSystem.AddWindow(ConfigWindow);
-        WindowSystem.AddWindow(MainWindow);
+        configWindow = new ConfigWindow(Configuration);
+        mainWindow = new MainWindow(this);
+        windowSystem.AddWindow(configWindow);
+        windowSystem.AddWindow(mainWindow);
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "A useful message to display in /xlhelp"
+            HelpMessage = "Open the NekoBox lobby window."
         });
 
-        // Tell the UI system that we want our windows to be drawn through the window system
-        PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
-
-        // This adds a button to the plugin installer entry of this plugin which allows
-        // toggling the display status of the configuration ui
+        PluginInterface.UiBuilder.Draw += windowSystem.Draw;
         PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
-
-        // Adds another button doing the same but for the main ui of the plugin
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
-
-        // Add a simple message to the log with level set to information
-        // Use /xllog to open the log window in-game
-        // Example Output: 00:57:54.959 | INF | [NekoBox] ===A cool log message from NekoBox===
-        Log.Information($"===A cool log message from {PluginInterface.Manifest.Name}===");
+        ClientState.Logout += OnLogout;
     }
 
     public void Dispose()
     {
-        // Unregister all actions to not leak anything during disposal of plugin
-        PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
+        ClientState.Logout -= OnLogout;
+        PluginInterface.UiBuilder.Draw -= windowSystem.Draw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
-        
-        WindowSystem.RemoveAllWindows();
-
-        ConfigWindow.Dispose();
-        MainWindow.Dispose();
-
         CommandManager.RemoveHandler(CommandName);
+        windowSystem.RemoveAllWindows();
+
+        commandRunner.Dispose();
+        Lobby.Dispose();
     }
 
-    private void OnCommand(string command, string args)
-    {
-        // In response to the slash command, toggle the display status of our main ui
-        MainWindow.Toggle();
-    }
-    
-    public void ToggleConfigUi() => ConfigWindow.Toggle();
-    public void ToggleMainUi() => MainWindow.Toggle();
+    /// <summary>Null when no character is logged in.</summary>
+    public static MemberInfo? CurrentCharacter() =>
+        PlayerState.IsLoaded && PlayerState.HomeWorld.IsValid
+            ? new MemberInfo(PlayerState.CharacterName, PlayerState.HomeWorld.Value.Name.ToString())
+            : null;
+
+    public void ToggleConfigUi() => configWindow.Toggle();
+    public void ToggleMainUi() => mainWindow.Toggle();
+
+    private void OnCommand(string command, string args) => ToggleMainUi();
+
+    private void OnLogout(int type, int code) => Lobby.Leave();
 }

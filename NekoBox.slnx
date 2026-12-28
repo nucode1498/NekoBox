@@ -1,4 +1,7 @@
 <Solution>
+  <Project Path="NekoBox.Common/NekoBox.Common.csproj" />
+  <Project Path="NekoBox.Server/NekoBox.Server.csproj" />
+  <Project Path="NekoBox.Server.Tests/NekoBox.Server.Tests.csproj" />
   <Project Path="NekoBox/NekoBox.csproj">
     <Platform Project="x64" />
   </Project>

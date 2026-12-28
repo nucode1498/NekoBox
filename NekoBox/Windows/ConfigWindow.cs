@@ -1,58 +1,86 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
+using NekoBox.Common;
+using NekoBox.Lobby;
 
 namespace NekoBox.Windows;
 
-public class ConfigWindow : Window, IDisposable
+public class ConfigWindow : Window
 {
     private readonly Configuration configuration;
+    private string serverUrl;
+    private string allowedCommands;
 
-    // We give this window a constant ID using ###.
-    // This allows for labels to be dynamic, like "{FPS Counter}fps###XYZ counter window",
-    // and the window ID will always be "###XYZ counter window" for ImGui
-    public ConfigWindow(Plugin plugin) : base("A Wonderful Configuration Window###With a constant ID")
+    public ConfigWindow(Configuration configuration) : base("NekoBox Settings###NekoBoxConfig")
     {
-        Flags = ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar |
-                ImGuiWindowFlags.NoScrollWithMouse;
-
-        Size = new Vector2(232, 90);
-        SizeCondition = ImGuiCond.Always;
-
-        configuration = plugin.Configuration;
-    }
-
-    public void Dispose() { }
-
-    public override void PreDraw()
-    {
-        // Flags must be added or removed before Draw() is being called, or they won't apply
-        if (configuration.IsConfigWindowMovable)
+        SizeConstraints = new WindowSizeConstraints
         {
-            Flags &= ~ImGuiWindowFlags.NoMove;
-        }
-        else
-        {
-            Flags |= ImGuiWindowFlags.NoMove;
-        }
+            MinimumSize = new Vector2(380, 300),
+            MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
+        };
+
+        this.configuration = configuration;
+        serverUrl = configuration.ServerUrl;
+        allowedCommands = string.Join('\n', configuration.AllowedCommands);
     }
 
     public override void Draw()
     {
-        // Can't ref a property, so use a local copy
-        var configValue = configuration.SomePropertyToBeSavedAndWithADefault;
-        if (ImGui.Checkbox("Random Config Bool", ref configValue))
+        ImGui.Text("Server address");
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputText("##serverUrl", ref serverUrl, 256);
+        if (ImGui.IsItemDeactivatedAfterEdit() && LobbyClient.ParseServerUrl(serverUrl) is not null)
         {
-            configuration.SomePropertyToBeSavedAndWithADefault = configValue;
-            // Can save immediately on change if you don't want to provide a "Save and Close" button
+            configuration.ServerUrl = serverUrl.Trim();
             configuration.Save();
         }
 
-        var movable = configuration.IsConfigWindowMovable;
-        if (ImGui.Checkbox("Movable Config Window", ref movable))
+        if (LobbyClient.ParseServerUrl(serverUrl) is null)
         {
-            configuration.IsConfigWindowMovable = movable;
+            ImGui.TextWrapped("Not saved: enter an https:// address, or http://localhost for a server on this PC.");
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator();
+
+        var runHostCommands = configuration.RunHostCommands;
+        if (ImGui.Checkbox("Run commands the host sends", ref runHostCommands))
+        {
+            configuration.RunHostCommands = runHostCommands;
+            configuration.Save();
+        }
+
+        using var disabled = ImRaii.Disabled(!configuration.RunHostCommands);
+        var allowAny = configuration.AllowAnyCommand;
+        if (ImGui.Checkbox("Allow any command", ref allowAny))
+        {
+            configuration.AllowAnyCommand = allowAny;
+            configuration.Save();
+        }
+
+        if (configuration.AllowAnyCommand)
+        {
+            ImGui.TextWrapped("The host can make this character do anything a chat command can. Only use this with a host you fully trust.");
+            return;
+        }
+
+        ImGui.Text("Allowed commands, one per line");
+        ImGui.InputTextMultiline("##allowed", ref allowedCommands, 2048, new Vector2(-1, 100 * ImGuiHelpers.GlobalScale));
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            configuration.AllowedCommands = allowedCommands
+                .Split('\n')
+                .Select(CommandText.Normalize)
+                .OfType<string>()
+                .Select(CommandText.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            allowedCommands = string.Join('\n', configuration.AllowedCommands);
             configuration.Save();
         }
     }
