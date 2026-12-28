@@ -1,0 +1,15 @@
+# Render Blueprint for the lobby server: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: nekobox
+    runtime: docker
+    plan: free
+    region: oregon
+    healthCheckPath: /
+    # Every deploy closes all lobbies, so only deploy when the server itself changes.
+    buildFilter:
+      paths:
+        - NekoBox.Common/**
+        - NekoBox.Server/**
+        - Dockerfile
+        - .dockerignore

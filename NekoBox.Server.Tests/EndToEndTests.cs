@@ -138,6 +138,32 @@ public sealed class EndToEndTests : IDisposable
         Assert.Equal(LobbyStatus.Disconnected, client.Status);
     }
 
+    [Fact]
+    public async Task HealthCheckIsNotRateLimited()
+    {
+        using var http = new HttpClient();
+        for (var i = 0; i < 80; i++)
+        {
+            using var response = await http.GetAsync(url, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task ConnectionAttemptsAreRateLimited()
+    {
+        using var http = new HttpClient();
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 61; i++)
+        {
+            using var response = await http.GetAsync(url + Protocol.HubPath, TestContext.Current.CancellationToken);
+            statuses.Add(response.StatusCode);
+        }
+
+        Assert.DoesNotContain(HttpStatusCode.TooManyRequests, statuses.Take(60));
+        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[60]);
+    }
+
     [Theory]
     [InlineData("https://example.com", true)]
     [InlineData("http://localhost:5210", true)]

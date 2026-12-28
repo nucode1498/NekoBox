@@ -80,7 +80,7 @@ public class MainWindow : Window
             plugin.ToggleConfigUi();
         }
 
-        ImGui.TextDisabled(lobby.IsBusy ? "Connecting..." : $"Server: {plugin.Configuration.ServerUrl}");
+        ImGui.TextWrapped(lobby.IsBusy ? "Connecting... This can take a minute if the server was asleep." : $"Server: {plugin.Configuration.ServerUrl}");
     }
 
     private void DrawLobby(LobbyState state)

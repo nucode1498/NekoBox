@@ -2,7 +2,7 @@
 
 A Dalamud (FFXIV) plugin for multiboxing over the internet. A host creates a lobby, other people join with a code, and the host sends slash commands that members' clients run. Distributed through a custom plugin repository, not the official Dalamud one.
 
-**Status:** lobby, approval and command relay work in tests and in a first in-game try by the user (2026-12-27). The server runs on the user's PC behind a Cloudflare tunnel, started by hand. Free hosting on Render is a possible later step.
+**Status:** lobby, approval and command relay work in tests and in a first in-game try by the user (2026-12-27). The server runs on the user's PC behind a Cloudflare tunnel, started by hand. Hosting on Render is prepared (`Dockerfile`, `render.yaml`) but not deployed yet.
 
 ## Layout
 
@@ -33,7 +33,9 @@ dotnet run --project NekoBox.Server -c Release    # http://localhost:5210; see R
 - Clients send calls (`ILobbyHub`) and learn the results only from callbacks (`ILobbyClient`). Each `LobbyState` is a full snapshot for one recipient; clients drop any that is not newer than what they have.
 - A client identifies itself with a random session key, sent as the bearer token. Treat it as a password: never log it or send it to other members, who see a separate public id.
 - A dropped member keeps their place for `Protocol.ReconnectGrace`. The lobby closes when the host leaves or runs out of that time.
-- The server listens on loopback only, and trusts `CF-Connecting-IP` for rate limiting because of that. Revisit both if it moves off the tunnel.
+- The server listens on loopback unless `Hosted` is true, which the `Dockerfile` sets. It rate limits hub connections by `CF-Connecting-IP`, which is only trustworthy behind Cloudflare: the tunnel is, and Render reportedly is. Recheck this for any other host.
+- `/` is the health check. Keep it outside the rate limit, or Render will restart the server.
+- Lobbies are in memory, so run exactly one instance. Every restart or deploy closes them.
 - Plugin and server share `NekoBox.Common`, so a protocol change means updating both together. There is no version check yet.
 
 ## Publishing

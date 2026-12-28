@@ -4,9 +4,9 @@ NekoBox is a Dalamud plugin for multiboxing. A host creates a lobby, others join
 
 It needs a NekoBox server that all players can reach. The server is in this repository.
 
-## Run the server
+## Run the server on your PC
 
-The server accepts connections only from the PC it runs on. A Cloudflare tunnel makes it reachable from the internet without opening router ports.
+By default the server accepts connections only from the PC it runs on. A Cloudflare tunnel makes it reachable from the internet without opening router ports.
 
 Install the tunnel program once:
 
@@ -24,6 +24,17 @@ cloudflared tunnel --url http://localhost:5210
 `cloudflared` prints an address like `https://some-words.trycloudflare.com`. Everyone, including the host, enters it under Settings > Server address. The address changes each time `cloudflared` restarts. A permanent one needs a domain on Cloudflare and a named tunnel.
 
 Lobbies are kept in memory, so restarting the server closes them.
+
+## Host the server on Render
+
+Render's free plan gives the server a fixed HTTPS address, so it needs no tunnel or PC left on. `render.yaml` holds the settings.
+
+1. Push this repository to GitHub.
+2. At https://dashboard.render.com, choose New > Blueprint and connect the repository.
+3. Apply it, then open the `nekobox` service and copy its `https://….onrender.com` address.
+4. Everyone enters that address under Settings > Server address.
+
+The free server sleeps after 15 minutes without traffic, so the first connection after that can take about a minute. Render may also restart it at any time, which closes all lobbies. Pushing a change to the server or `NekoBox.Common` redeploys it, which closes them too.
 
 ## Safety
 

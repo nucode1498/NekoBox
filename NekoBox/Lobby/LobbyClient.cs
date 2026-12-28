@@ -24,6 +24,9 @@ public sealed class LobbyClient : IDisposable
 {
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(15);
 
+    // A free host may put an idle server to sleep and take about a minute to wake it.
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(100);
+
     private sealed class RetryPolicy : IRetryPolicy
     {
         // Give up once the server will have dropped us anyway.
@@ -127,8 +130,12 @@ public sealed class LobbyClient : IDisposable
 
         try
         {
+            using (var connectTimeout = new CancellationTokenSource(ConnectTimeout))
+            {
+                await connection.StartAsync(connectTimeout.Token);
+            }
+
             using var timeout = new CancellationTokenSource(CallTimeout);
-            await connection.StartAsync(timeout.Token);
             await SetStatus(connection, LobbyStatus.Connected);
             await enter(connection, timeout.Token);
         }
