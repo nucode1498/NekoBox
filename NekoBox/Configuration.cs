@@ -20,7 +20,7 @@ public class Configuration : IPluginConfiguration
     /// <summary>Command words only. Whatever follows the word is accepted.</summary>
     // Replace, or loading would append the saved entries to these defaults.
     [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
-    public List<string> AllowedCommands { get; set; } = ["/echo", "/e", "/party", "/p", "/autofollow", "/bmrai", "/leaveduty"];
+    public List<string> AllowedCommands { get; set; } = ["/echo", "/e", "/party", "/p", "/autofollow", "/bmrai", "/leaveduty", "/rsr"];
 
     public void Save()
     {
