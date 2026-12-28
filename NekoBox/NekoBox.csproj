@@ -3,11 +3,10 @@
   <PropertyGroup>
     <Version>0.0.0.1</Version>
     <!-- Manifest fields (see https://github.com/goatcorp/DalamudPackager/blob/827d88dc/DalamudPackager/DalamudPackager.cs#L420) -->
-    <Author>your name here</Author>
+    <Author>nucode1498</Author>
     <Name>NekoBox</Name>
-    <Punchline>A short one-liner that shows up in /xlplugins.</Punchline>
-    <Description>A brief overview of what your plugin does, highlighting its key features.
-This is shown when the user expands the plugin entry in /xlplugins.</Description>
+    <Punchline>Simple example plugin.</Punchline>
+    <Description>A Dalamud example plugin with a main window, configuration UI, and slash command.</Description>
     <RepoUrl>https://github.com/nucode1498/NekoBox</RepoUrl>
     <Tags>sample;plugin;goats</Tags>
   </PropertyGroup>
