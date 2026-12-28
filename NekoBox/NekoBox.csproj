@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.0.0.4</Version>
+    <Version>0.0.0.5</Version>
     <!-- Manifest fields (see https://github.com/goatcorp/DalamudPackager/blob/827d88dc/DalamudPackager/DalamudPackager.cs#L420) -->
     <Author>nucode1498</Author>
     <Name>NekoBox</Name>
     <Punchline>Lobbies for multiboxing.</Punchline>
     <Description>Create a lobby, let others join with a code, and send chat commands to every member who allows them.</Description>
     <RepoUrl>https://github.com/nucode1498/NekoBox</RepoUrl>
+    <!-- Installed copies read the icon from here, not from pluginmaster.json. -->
+    <IconUrl>https://raw.githubusercontent.com/nucode1498/MyDalamudPlugins/master/plugins/NekoBox/images/icon.png</IconUrl>
     <Tags>multibox;lobby</Tags>
   </PropertyGroup>
 
