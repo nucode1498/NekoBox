@@ -1,73 +1,153 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Party;
 using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Character;
+using FFXIVClientStructs.FFXIV.Client.Game.Control.MoveControl;
+using FFXIVClientStructs.FFXIV.Client.UI.Info;
+using NekoBox.Lobby;
 
 namespace NekoBox;
 
-/// <summary>Follows a nearby player, using MappingTheRealm to find the way.</summary>
-public sealed class AutoFollow : IDisposable
+/// <summary>
+/// Follows a party member using MappingTheRealm. Its paths are walked through the vnavmesh-named calls
+/// it still answers, because those take a new path without stopping and its own routes stop first.
+/// An enabled vnavmesh plugin answers them instead.
+/// </summary>
+public sealed partial class AutoFollow : IDisposable
 {
-    public const float MinDistance = 0.1f;
-    public const float MaxDistance = 30f;
+    /// <summary>Paths cannot reliably end any closer than this.</summary>
+    public const float MinDistance = 0.3f;
+    public const float MaxDistance = 15f;
 
-    private const int TickMs = 200;
-    private const int SameGoalRetryMs = 1000;
+    /// <summary>Outside instances, following never gets closer than this.</summary>
+    public const float OverworldMinDistance = 2f;
+
+    private const int TickMs = 100;
     private const int FailureRetryMs = 3000;
 
-    /// <summary>How far the player may move from where the current path ends before a new one is found.</summary>
-    private const float ReplanDistance = 2f;
+    /// <summary>How far this character may drift from where a path left it before another is found.</summary>
+    private const float DriftDistance = 0.5f;
 
-    /// <summary>The parts of MappingTheRealm's options that are used here. Dalamud converts it by property name.</summary>
-    private sealed record MovementOptions(bool ReplaceOwnRoute);
+    // General actions.
+    private const uint Sprint = 4;
+    private const uint MountRoulette = 9;
+    private const uint Dismount = 23;
+
+    /// <summary>Further behind than this, sprint to catch up.</summary>
+    private const float SprintDistance = 15f;
+
+    private const uint SprintStatus = 50;
+
+    /// <summary>Further than this between two ticks counts as the target moving.</summary>
+    private const float MovingDistance = 0.05f;
+
+    /// <summary>How close to get before dismounting to join a player on foot.</summary>
+    private const float DismountDistance = 3f;
+
+    /// <summary>A target this far above a mounted follower is taken to be flying.</summary>
+    private const float AirborneHeight = 3f;
+
+    private const int MountRetryMs = 4000;
+    private const int DismountRetryMs = 1000;
+
+    /// <summary>The party list can be empty for a moment, such as while changing area.</summary>
+    private const int PartyGraceMs = 5000;
 
     private readonly Configuration configuration;
-    private readonly ICallGateSubscriber<Vector3, bool, MovementOptions, Task> moveTo;
+    private readonly LobbyClient lobby;
+    private readonly ICallGateSubscriber<Vector3, Vector3, float, CancellationToken, Task<Vector3[]>> findWalkingPath;
+    private readonly ICallGateSubscriber<Vector3, Vector3, bool, CancellationToken, Task<Vector3[]>> findPath;
+    private readonly ICallGateSubscriber<List<Vector3>, bool, object> moveAlong;
+    private readonly ICallGateSubscriber<bool> isMoving;
     private readonly ICallGateSubscriber<object> stop;
+    private readonly ICallGateSubscriber<bool> canFly;
+    private readonly ICallGateSubscriber<bool> isTravelling;
 
     private string? targetName;
     private string? targetWorld;
-    private Task? route;
-    private Vector3 goal;
+    private Task<Vector3[]>? search;
+    private Vector3 searchFrom;
+    private bool searchFlying;
+    private Vector3? goal;
+    private Vector3? restingAt;
+    private Vector3? lastSeenAt;
+    private bool walking;
     private long nextTickAt;
-    private long sentAt;
     private long retryAt;
+    private long mountRetryAt;
+    private long dismountRetryAt;
     private string? lastFailure;
+    private long missingSince;
 
-    public AutoFollow(Configuration configuration)
+    public AutoFollow(Configuration configuration, LobbyClient lobby)
     {
         this.configuration = configuration;
-        moveTo = Plugin.PluginInterface.GetIpcSubscriber<Vector3, bool, MovementOptions, Task>("MappingTheRealm.MoveToWithOptions");
-        stop = Plugin.PluginInterface.GetIpcSubscriber<object>("MappingTheRealm.Stop");
+        this.lobby = lobby;
+        var plugin = Plugin.PluginInterface;
+        findWalkingPath = plugin.GetIpcSubscriber<Vector3, Vector3, float, CancellationToken, Task<Vector3[]>>("MappingTheRealm.CalculateWalkingPath");
+        findPath = plugin.GetIpcSubscriber<Vector3, Vector3, bool, CancellationToken, Task<Vector3[]>>("MappingTheRealm.CalculatePath");
+        moveAlong = plugin.GetIpcSubscriber<List<Vector3>, bool, object>("vnavmesh.Path.MoveTo");
+        isMoving = plugin.GetIpcSubscriber<bool>("vnavmesh.Path.IsRunning");
+        stop = plugin.GetIpcSubscriber<object>("vnavmesh.Path.Stop");
+        canFly = plugin.GetIpcSubscriber<bool>("MappingTheRealm.CanFly");
+        isTravelling = plugin.GetIpcSubscriber<bool>("MappingTheRealm.IsPathing");
+        lobby.OnLocation += OnLocation;
         Plugin.Framework.Update += OnUpdate;
+        Plugin.AddonLifecycle.RegisterListener(AddonEvent.PostSetup, "SelectYesno", OnYesNo);
     }
 
     public void Dispose()
     {
+        lobby.OnLocation -= OnLocation;
         Plugin.Framework.Update -= OnUpdate;
+        Plugin.AddonLifecycle.UnregisterListener(OnYesNo);
         Stop();
     }
 
     /// <summary>Takes "First Last" or "First Last@World". Call on the framework thread.</summary>
     public void Start(string target)
     {
-        if (!moveTo.HasFunction)
+        if (!findWalkingPath.HasFunction)
         {
             Plugin.ChatGui.PrintError("Auto-follow needs the MappingTheRealm plugin. Install and enable it first.", "NekoBox");
             return;
         }
 
-        Stop();
+        if (!moveAlong.HasAction)
+        {
+            Plugin.ChatGui.PrintError("MappingTheRealm is not accepting movement paths. Type /mtr vnavipc on, then try again.", "NekoBox");
+            return;
+        }
+
+        if (InfoProxyCrossRealm.IsCrossRealmParty())
+        {
+            Plugin.ChatGui.PrintError("Auto-follow does not work in a cross-world party.", "NekoBox");
+            return;
+        }
+
         var parts = target.Split('@', 2);
-        targetName = parts[0].Trim();
-        targetWorld = parts.Length > 1 ? parts[1].Trim() : null;
-        Plugin.PrintEcho(FindTarget() is null
-            ? $"Following {target} once they are nearby."
-            : $"Following {target}.");
+        var name = parts[0].Trim();
+        var world = parts.Length > 1 ? parts[1].Trim() : null;
+        if (FindMember(name, world) is not { } member)
+        {
+            Plugin.ChatGui.PrintError($"{target} is not in your party. Auto-follow only follows party members.", "NekoBox");
+            return;
+        }
+
+        Stop();
+        targetName = member.Name.TextValue;
+        targetWorld = member.World.Value.Name.ToString();
+        Plugin.PrintEcho($"Following {targetName}.");
     }
 
     /// <summary>Returns false if nobody was being followed.</summary>
@@ -82,36 +162,51 @@ public sealed class AutoFollow : IDisposable
         targetWorld = null;
         lastFailure = null;
         retryAt = 0;
+        mountRetryAt = 0;
+        dismountRetryAt = 0;
+        lastSeenAt = null;
+        missingSince = 0;
+        ResetTravel();
         StopMoving();
         return true;
     }
 
     private void StopMoving()
     {
-        // Only a route that is still running needs stopping.
-        if (route is { IsCompleted: false })
+        // Leave alone any movement that following did not start.
+        if (walking)
         {
             try
             {
-                stop.InvokeAction();
+                if (isMoving.InvokeFunc())
+                {
+                    stop.InvokeAction();
+                }
             }
             catch (Exception ex)
             {
-                Plugin.Log.Warning(ex, "Could not stop MappingTheRealm.");
+                Plugin.Log.Warning(ex, "Could not stop moving.");
             }
         }
 
-        route = null;
+        walking = false;
+        search = null;
+        goal = null;
+        restingAt = null;
     }
 
-    private IPlayerCharacter? FindTarget() =>
+    internal static IPartyMember? FindMember(string name, string? world) =>
+        Plugin.PartyList.FirstOrDefault(member =>
+            member.EntityId != Plugin.ObjectTable.LocalPlayer?.EntityId
+            && member.Name.TextValue.Equals(name, StringComparison.OrdinalIgnoreCase)
+            && (world is null || (member.World.IsValid
+                && member.World.Value.Name.ToString().Equals(world, StringComparison.OrdinalIgnoreCase))));
+
+    /// <summary>Null when the member is not in sight.</summary>
+    private static IPlayerCharacter? FindTarget(IPartyMember member) =>
         Plugin.ObjectTable.PlayerObjects
             .OfType<IPlayerCharacter>()
-            .FirstOrDefault(player =>
-                player.GameObjectId != Plugin.ObjectTable.LocalPlayer?.GameObjectId
-                && player.Name.TextValue.Equals(targetName, StringComparison.OrdinalIgnoreCase)
-                && (targetWorld is null || (player.HomeWorld.IsValid
-                    && player.HomeWorld.Value.Name.ToString().Equals(targetWorld, StringComparison.OrdinalIgnoreCase))));
+            .FirstOrDefault(player => player.EntityId == member.EntityId);
 
     private void OnUpdate(IFramework framework)
     {
@@ -123,23 +218,71 @@ public sealed class AutoFollow : IDisposable
 
         nextTickAt = now + TickMs;
 
-        if (route is { IsFaulted: true })
+        if (Plugin.ObjectTable.LocalPlayer is not { } player || Plugin.Condition[ConditionFlag.BetweenAreas])
         {
-            Report(route.Exception!.GetBaseException());
-            route = null;
-            retryAt = now + FailureRetryMs;
+            StopMoving();
+            OnZoning(now);
+            missingSince = 0;
+            return;
         }
 
-        if (Plugin.ObjectTable.LocalPlayer is not { } player
-            || Plugin.Condition[ConditionFlag.BetweenAreas]
-            || FindTarget() is not { } target)
+        if (InfoProxyCrossRealm.IsCrossRealmParty() || FindMember(targetName, targetWorld) is not { } member)
         {
+            StopMoving();
+            missingSince = missingSince == 0 ? now : missingSince;
+            if (now - missingSince >= PartyGraceMs)
+            {
+                Plugin.PrintEcho($"Stopped following: {targetName} is no longer in your party.");
+                Stop();
+            }
+
+            return;
+        }
+
+        missingSince = 0;
+        var target = FindTarget(member);
+        if (AwaitingTeleportOffer(target, now))
+        {
+            EndJourney(now);
             StopMoving();
             return;
         }
 
-        var position = target.Position;
-        if (Vector3.Distance(player.Position, position) <= configuration.AutoFollowDistance)
+        if (target is null)
+        {
+            lastSeenAt = null;
+            try
+            {
+                Travel(player, now);
+            }
+            catch (Exception ex)
+            {
+                Report(ex.GetBaseException());
+                search = null;
+            }
+
+            return;
+        }
+
+        if (StillTravelling(now))
+        {
+            return;
+        }
+
+        // In sight, so follow as usual. A short wait before travelling rides out a flicker.
+        ForgetLocation();
+        nextTravelAt = now + 1000;
+
+        var targetMoving = lastSeenAt is { } before && Vector3.Distance(before, target.Position) > MovingDistance;
+        lastSeenAt = target.Position;
+
+        var distance = Vector3.Distance(player.Position, target.Position);
+        if (MatchMount(target, distance, now))
+        {
+            return;
+        }
+
+        if (distance <= FollowDistance)
         {
             StopMoving();
             lastFailure = null;
@@ -151,33 +294,166 @@ public sealed class AutoFollow : IDisposable
             return;
         }
 
-        var moved = Vector3.Distance(goal, position);
-        if (route is { IsCompleted: false })
-        {
-            // A new path interrupts movement, so keep this one until it is well out of date.
-            if (moved < ReplanDistance)
-            {
-                return;
-            }
-        }
-        else if (route is not null && moved < MinDistance && now - sentAt < SameGoalRetryMs)
-        {
-            // The last path ended short of a player who has not moved. Do not ask again right away.
-            return;
-        }
-
         try
         {
-            goal = position;
-            sentAt = now;
-            route = moveTo.InvokeFunc(position, Plugin.Condition[ConditionFlag.InFlight], new MovementOptions(true));
+            var fallingBehind = distance > SprintDistance || (targetMoving && IsSprinting(target));
+            if (walking && fallingBehind && now >= mountRetryAt && !Plugin.Condition[ConditionFlag.Mounted] && CanUse(Sprint))
+            {
+                Use(Sprint);
+            }
+
+            Follow(player.Position, target);
         }
         catch (Exception ex)
         {
-            Report(ex);
-            route = null;
+            Report(ex.GetBaseException());
+            search = null;
             retryAt = now + FailureRetryMs;
         }
+    }
+
+    internal static bool InInstance =>
+        Plugin.Condition[ConditionFlag.BoundByDuty]
+        || Plugin.Condition[ConditionFlag.BoundByDuty56]
+        || Plugin.Condition[ConditionFlag.BoundByDuty95];
+
+    /// <summary>The distance set, raised to the overworld minimum outside instances.</summary>
+    private float FollowDistance =>
+        InInstance ? configuration.AutoFollowDistance : Math.Max(configuration.AutoFollowDistance, OverworldMinDistance);
+
+    /// <summary>Mounts or dismounts to match the target. True means it dismounted, so do not move yet.</summary>
+    private bool MatchMount(IPlayerCharacter target, float distance, long now)
+    {
+        // Starting along with their cast, not after it, keeps the two together.
+        var targetMounted = IsMounted(target) || IsCastingMount(target);
+        var mounted = Plugin.Condition[ConditionFlag.Mounted];
+        if (targetMounted && !mounted && now >= mountRetryAt && CanMount())
+        {
+            // Mounting works on the move, so carry on following. The wait is for the mount to appear.
+            Mount();
+            mountRetryAt = now + MountRetryMs;
+        }
+
+        if (!targetMounted && mounted && now >= dismountRetryAt
+            && distance <= Math.Max(DismountDistance, FollowDistance) && CanUse(Dismount))
+        {
+            StopMoving();
+            Use(Dismount);
+            dismountRetryAt = now + DismountRetryMs;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsSprinting(IPlayerCharacter player) =>
+        player.StatusList.Any(status => status.StatusId == SprintStatus);
+
+    private static unsafe bool IsMounted(IPlayerCharacter player) => ((Character*)player.Address)->IsMounted();
+
+    private static bool IsCastingMount(IPlayerCharacter player) =>
+        player.IsCasting && player.CastActionType == (byte)ActionType.Mount;
+
+    private static unsafe bool IsFlying(IPlayerCharacter player) =>
+        ((Character*)player.Address)->MoveController.MovementState == MovementStateOptions.Flying;
+
+    private static unsafe bool CanUse(uint action) =>
+        ActionManager.Instance()->GetActionStatus(ActionType.GeneralAction, action) == 0;
+
+    private static unsafe void Use(uint action) =>
+        ActionManager.Instance()->UseAction(ActionType.GeneralAction, action);
+
+    /// <summary>False if none is chosen, or this character cannot use the chosen one now.</summary>
+    private unsafe bool CanUseChosenMount() =>
+        configuration.AutoFollowMountId != 0
+        && ActionManager.Instance()->GetActionStatus(ActionType.Mount, configuration.AutoFollowMountId) == 0;
+
+    private bool CanMount() => CanUseChosenMount() || CanUse(MountRoulette);
+
+    private unsafe void Mount()
+    {
+        // The settings are shared by every character on this PC, and not all of them may have the chosen mount.
+        if (CanUseChosenMount())
+        {
+            ActionManager.Instance()->UseAction(ActionType.Mount, configuration.AutoFollowMountId);
+        }
+        else
+        {
+            Use(MountRoulette);
+        }
+    }
+
+    /// <summary>Whether the path to the target should go through the air.</summary>
+    private bool ShouldFly(Vector3 position, IPlayerCharacter target)
+    {
+        if (Plugin.Condition[ConditionFlag.InFlight])
+        {
+            return true;
+        }
+
+        // MappingTheRealm's movement takes off by itself when a flying path leads upwards.
+        return Plugin.Condition[ConditionFlag.Mounted]
+            && (IsFlying(target) || (IsMounted(target) && target.Position.Y - position.Y > AirborneHeight))
+            && canFly.InvokeFunc();
+    }
+
+    private void Follow(Vector3 position, IPlayerCharacter target)
+    {
+        var targetPosition = target.Position;
+        if (search is { IsCompleted: true } found)
+        {
+            search = null;
+            Walk(found.GetAwaiter().GetResult());
+        }
+
+        if (search is not null)
+        {
+            return;
+        }
+
+        if (goal is { } previous)
+        {
+            var targetStill = Vector3.Distance(previous, targetPosition) < MinDistance;
+            if (walking && isMoving.InvokeFunc())
+            {
+                if (targetStill)
+                {
+                    return;
+                }
+            }
+            else
+            {
+                // The last path took us as close as it can, which may be short of a small distance.
+                // Looking again while neither of us has moved would only repeat it.
+                restingAt ??= position;
+                if (targetStill && Vector3.Distance(position, restingAt.Value) < DriftDistance)
+                {
+                    return;
+                }
+            }
+        }
+
+        goal = targetPosition;
+        searchFrom = position;
+        searchFlying = ShouldFly(position, target);
+        // Searching does not move the character, so the current path carries on meanwhile.
+        search = searchFlying
+            ? findPath.InvokeFunc(position, targetPosition, true, CancellationToken.None)
+            : findWalkingPath.InvokeFunc(position, targetPosition, 0f, CancellationToken.None);
+    }
+
+    private void Walk(Vector3[] path)
+    {
+        if (path.Length == 0)
+        {
+            throw new InvalidOperationException("No path reaches them.");
+        }
+
+        // A path starts where the search did. Going back there would be a step backwards by now.
+        var skip = path.Length > 1 && Vector3.Distance(path[0], searchFrom) < DriftDistance ? 1 : 0;
+        moveAlong.InvokeAction(path.Skip(skip).ToList(), searchFlying);
+        walking = true;
+        restingAt = null;
     }
 
     /// <summary>Says why following is failing, once until the reason changes.</summary>

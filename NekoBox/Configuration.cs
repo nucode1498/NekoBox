@@ -23,7 +23,23 @@ public class Configuration : IPluginConfiguration
     public List<string> AllowedCommands { get; set; } = ["/echo", "/e", "/party", "/p", "/nb", "/autofollow", "/bmrai", "/leaveduty", "/rsr"];
 
     /// <summary>In yalms. Auto-follow stops moving once this close.</summary>
-    public float AutoFollowDistance { get; set; } = 1f;
+    // Clamped here too, so that a value saved under an older minimum is raised.
+    public float AutoFollowDistance
+    {
+        get => autoFollowDistance;
+        set => autoFollowDistance = Math.Clamp(value, AutoFollow.MinDistance, AutoFollow.MaxDistance);
+    }
+
+    private float autoFollowDistance = 2f;
+
+    /// <summary>Whether auto-follow travels to a party member who is in another zone.</summary>
+    public bool AutoFollowCrossZone { get; set; } = true;
+
+    /// <summary>Whether auto-follow travels to a party member who is out of sight in the same zone.</summary>
+    public bool AutoFollowLongDistance { get; set; } = true;
+
+    /// <summary>The mount auto-follow uses. Zero means Mount Roulette.</summary>
+    public uint AutoFollowMountId { get; set; }
 
     public void Save()
     {

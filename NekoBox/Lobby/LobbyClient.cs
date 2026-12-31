@@ -60,6 +60,12 @@ public sealed class LobbyClient : IDisposable
     /// <summary>Raised on a background thread once the server has accepted a command from <see cref="SendCommand"/>.</summary>
     public event Action<string>? OnSent;
 
+    /// <summary>Raised on a background thread with the id of a member who asks where this player is.</summary>
+    public event Action<string>? OnLocationRequested;
+
+    /// <summary>Raised on a background thread with the id of a member and where they say they are.</summary>
+    public event Action<string, MemberLocation>? OnLocation;
+
     public LobbyState? State => state;
     public string? Error => error;
     public LobbyStatus Status => status;
@@ -100,6 +106,37 @@ public sealed class LobbyClient : IDisposable
                 OnSent?.Invoke(command);
             });
         }
+    }
+
+    /// <summary>Asks a member where they are. An answer raises <see cref="OnLocation"/>. Returns the reason if asking failed.</summary>
+    public Task<string?> RequestLocation(string memberId) => Relay(nameof(ILobbyHub.RequestLocation), memberId);
+
+    /// <summary>Tells one member where this player is. Returns the reason if it failed, otherwise null.</summary>
+    public Task<string?> SendLocation(string memberId, MemberLocation location) =>
+        Relay(nameof(ILobbyHub.SendLocation), memberId, location);
+
+    /// <summary>For background traffic: never skipped, does not wait behind commands, and leaves <see cref="Error"/> alone.</summary>
+    private Task<string?> Relay(string method, params object?[] arguments)
+    {
+        HubConnection? connection;
+        lock (sync)
+        {
+            connection = hub;
+        }
+
+        return Task.Run(async () =>
+        {
+            try
+            {
+                await Invoke(connection, method, arguments);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                logError(ex, $"{method} failed.");
+                return Describe(ex);
+            }
+        });
     }
 
     /// <summary>Holds back every command sent after this one.</summary>
@@ -170,6 +207,20 @@ public sealed class LobbyClient : IDisposable
         connection.On<LobbyState>(nameof(ILobbyClient.LobbyChanged), next => StateReceived(connection, next));
         connection.On<string>(nameof(ILobbyClient.LobbyClosed), reason => End(connection, reason));
         connection.On<string>(nameof(ILobbyClient.CommandReceived), command => CommandReceived(connection, command));
+        connection.On<string>(nameof(ILobbyClient.LocationRequested), memberId =>
+        {
+            if (IsApproved(connection))
+            {
+                OnLocationRequested?.Invoke(memberId);
+            }
+        });
+        connection.On<string, MemberLocation>(nameof(ILobbyClient.LocationReceived), (memberId, location) =>
+        {
+            if (IsApproved(connection) && location?.IsValid() == true)
+            {
+                OnLocation?.Invoke(memberId, location);
+            }
+        });
         connection.Reconnecting += _ => SetStatus(connection, LobbyStatus.Reconnecting);
         connection.Reconnected += _ => Resume(connection);
         connection.Closed += _ =>
@@ -213,7 +264,7 @@ public sealed class LobbyClient : IDisposable
         return Invoke(connection, method, argument);
     });
 
-    private static async Task Invoke(HubConnection? connection, string method, string argument)
+    private static async Task Invoke(HubConnection? connection, string method, params object?[] arguments)
     {
         if (connection?.State != HubConnectionState.Connected)
         {
@@ -221,7 +272,7 @@ public sealed class LobbyClient : IDisposable
         }
 
         using var timeout = new CancellationTokenSource(CallTimeout);
-        await connection.InvokeAsync(method, argument, timeout.Token);
+        await connection.InvokeCoreAsync(method, arguments, timeout.Token);
     }
 
     private void Run(Func<Task> work)
@@ -313,6 +364,14 @@ public sealed class LobbyClient : IDisposable
         }
 
         OnCommand?.Invoke(command);
+    }
+
+    private bool IsApproved(HubConnection connection)
+    {
+        lock (sync)
+        {
+            return hub == connection && state is { IsApproved: true };
+        }
     }
 
     private Task SetStatus(HubConnection connection, LobbyStatus next)

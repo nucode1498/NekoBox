@@ -15,6 +15,7 @@ public class ConfigWindow : Window
     private readonly Configuration configuration;
     private string serverUrl;
     private string allowedCommands;
+    private readonly MountPicker mountPicker;
 
     public ConfigWindow(Configuration configuration) : base("NekoBox Settings###NekoBoxConfig")
     {
@@ -25,6 +26,7 @@ public class ConfigWindow : Window
         };
 
         this.configuration = configuration;
+        mountPicker = new MountPicker(configuration);
         serverUrl = configuration.ServerUrl;
         allowedCommands = string.Join('\n', configuration.AllowedCommands);
     }
@@ -62,6 +64,27 @@ public class ConfigWindow : Window
             configuration.Save();
         }
 
+        ImGui.TextWrapped($"Overworld minimum distance is {AutoFollow.OverworldMinDistance} yalms (same as /follow).");
+
+        mountPicker.Draw();
+
+        ImGui.Text("When the party member is out of sight");
+        var crossZone = configuration.AutoFollowCrossZone;
+        if (ImGui.Checkbox("Cross-zone travel", ref crossZone))
+        {
+            configuration.AutoFollowCrossZone = crossZone;
+            configuration.Save();
+        }
+
+        var longDistance = configuration.AutoFollowLongDistance;
+        if (ImGui.Checkbox("Long-distance travel within a zone", ref longDistance))
+        {
+            configuration.AutoFollowLongDistance = longDistance;
+            configuration.Save();
+        }
+
+        ImGui.TextWrapped("They must be in your NekoBox lobby too. MappingTheRealm picks the route, with the mount and teleport options in its own settings.");
+
         ImGui.Spacing();
         ImGui.Separator();
 
@@ -77,6 +100,15 @@ public class ConfigWindow : Window
         if (ImGui.Checkbox("Allow any command", ref allowAny))
         {
             configuration.AllowAnyCommand = allowAny;
+            configuration.Save();
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Defaults"))
+        {
+            // A new configuration holds the defaults, so they are listed in one place only.
+            configuration.AllowedCommands = new Configuration().AllowedCommands;
+            allowedCommands = string.Join('\n', configuration.AllowedCommands);
             configuration.Save();
         }
 

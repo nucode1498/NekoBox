@@ -95,6 +95,40 @@ public sealed class EndToEndTests : IDisposable
     }
 
     [Fact]
+    public async Task LocationGoesOnlyToTheMemberWhoAsked()
+    {
+        var host = NewClient();
+        host.Create(url, new MemberInfo("Host Cat", "Gilgamesh"));
+        await Until(() => host.State is not null && !host.IsBusy, "lobby created");
+
+        var follower = NewClient();
+        var bystander = NewClient();
+        foreach (var client in new[] { follower, bystander })
+        {
+            client.Join(url, host.State!.Code, new MemberInfo("Member Cat", "Tonberry"));
+            await Until(() => !client.IsBusy && !host.IsBusy && host.State!.Pending.Count == 1, "join request");
+            host.Approve(host.State!.Pending[0].Id);
+            await Until(() => !host.IsBusy && client.State is { IsApproved: true }, "approval");
+        }
+
+        var location = new MemberLocation(815, 120.5f, 14.25f, -88.2f);
+        host.OnLocationRequested += id => _ = host.SendLocation(id, location);
+        var received = new ConcurrentQueue<(string, MemberLocation)>();
+        var overheard = new ConcurrentQueue<string>();
+        follower.OnLocation += (id, where) => received.Enqueue((id, where));
+        bystander.OnLocation += (id, _) => overheard.Enqueue(id);
+        bystander.OnLocationRequested += overheard.Enqueue;
+
+        Assert.Null(await follower.RequestLocation(host.State!.SelfId));
+        await Until(() => !received.IsEmpty, "location");
+        Assert.Equal([(host.State!.SelfId, location)], received);
+        Assert.Empty(overheard);
+
+        Assert.Equal("That member is not in the lobby right now.", await follower.RequestLocation("nobody"));
+        Assert.Null(follower.Error);
+    }
+
+    [Fact]
     public async Task WaitDelaysOnlyLaterCommandsAndEndsWithTheLobby()
     {
         var host = NewClient();

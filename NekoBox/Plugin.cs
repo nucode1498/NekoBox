@@ -26,6 +26,9 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IChatGui ChatGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
     [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
+    [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
+    [PluginService] internal static IPartyList PartyList { get; private set; } = null!;
+    [PluginService] internal static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static ITargetManager TargetManager { get; private set; } = null!;
 
@@ -37,7 +40,7 @@ public sealed class Plugin : IDalamudPlugin
         ("/nb", "Open or close this window."),
         ("/nb s <command>", "Send a command to every other member, such as /nb s /p hello. Host only."),
         ("/nb wait <seconds>", $"Wait before sending the next command, such as /nb wait 2.2. Up to {MaxWaitSeconds} seconds. Host only."),
-        ("/nb autofollow <name>", "Follow a nearby player, such as /nb autofollow First Last. Needs MappingTheRealm."),
+        ("/nb autofollow <name>", "Follow a party member, such as /nb autofollow First Last. Needs MappingTheRealm."),
         ("/nb autofollow target", "Follow the player you have targeted."),
         ("/nb autofollow off", "Stop following."),
     ];
@@ -52,6 +55,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WindowSystem windowSystem = new("NekoBox");
     private readonly CommandRunner commandRunner;
     private readonly AutoFollow autoFollow;
+    private readonly LocationSharing locationSharing;
     private readonly ConfigWindow configWindow;
     private readonly MainWindow mainWindow;
     private readonly bool ownsAlias;
@@ -62,7 +66,8 @@ public sealed class Plugin : IDalamudPlugin
         Lobby = new LobbyClient((ex, message) => Log.Error(ex, message));
         commandRunner = new CommandRunner(Configuration, Lobby);
         Lobby.OnSent += OnSent;
-        autoFollow = new AutoFollow(Configuration);
+        autoFollow = new AutoFollow(Configuration, Lobby);
+        locationSharing = new LocationSharing(Lobby);
 
         configWindow = new ConfigWindow(Configuration);
         mainWindow = new MainWindow(this);
@@ -71,7 +76,7 @@ public sealed class Plugin : IDalamudPlugin
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open the NekoBox lobby window.\n/nekobox s <command> → Send a command to every lobby member, such as /nekobox s /p hello\n/nekobox wait <seconds> → Wait before sending the next command, such as /nekobox wait 2.2\n/nekobox autofollow <name> → Follow a nearby player. Use target for your current target, or off to stop."
+            HelpMessage = "Open the NekoBox lobby window.\n/nekobox s <command> → Send a command to every lobby member, such as /nekobox s /p hello\n/nekobox wait <seconds> → Wait before sending the next command, such as /nekobox wait 2.2\n/nekobox autofollow <name> → Follow a party member. Use target for your current target, or off to stop."
         });
 
         // Another plugin may already use the short name. Only remove it later if it is ours.
@@ -107,6 +112,7 @@ public sealed class Plugin : IDalamudPlugin
         Lobby.OnSent -= OnSent;
         commandRunner.Dispose();
         autoFollow.Dispose();
+        locationSharing.Dispose();
         Lobby.Dispose();
     }
 

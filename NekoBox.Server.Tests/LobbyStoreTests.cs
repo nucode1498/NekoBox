@@ -47,6 +47,34 @@ public class LobbyStoreTests
     }
 
     [Fact]
+    public void OnlyApprovedMembersOfOneLobbyReachEachOther()
+    {
+        var hostId = store.Resume("host", "host-1")!.Changed.Single().State.SelfId;
+        var a = JoinPending("a");
+        Assert.Throws<LobbyException>(() => store.Peer("a", hostId));
+        Assert.Throws<LobbyException>(() => store.Peer("host", a));
+
+        store.Approve("host", a);
+        Assert.Equal(("host-1", a), store.Peer("a", hostId));
+        Assert.Equal(("a-1", hostId), store.Peer("host", a));
+        Assert.Throws<LobbyException>(() => store.Peer("a", a));
+
+        store.Create("other", "other-1", Info);
+        Assert.Throws<LobbyException>(() => store.Peer("other", a));
+
+        store.Disconnected("a", "a-1");
+        Assert.Throws<LobbyException>(() => store.Peer("host", a));
+    }
+
+    [Theory]
+    [InlineData(815u, 120.5f, true)]
+    [InlineData(0u, 120.5f, false)]
+    [InlineData(815u, float.NaN, false)]
+    [InlineData(815u, float.PositiveInfinity, false)]
+    public void ChecksLocations(uint territory, float x, bool valid) =>
+        Assert.Equal(valid, new MemberLocation(territory, x, 0, 0).IsValid());
+
+    [Fact]
     public void HostCannotTouchAnotherLobby()
     {
         store.Create("other", "other-1", Info);

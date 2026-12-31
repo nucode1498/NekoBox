@@ -6,7 +6,7 @@ A Dalamud (FFXIV) plugin for multiboxing over the internet. A host creates a lob
 
 ## Layout
 
-- `NekoBox/`: the plugin. `Lobby/LobbyClient.cs` is the network client (keep it free of Dalamud types, the tests compile it), `Lobby/CommandRunner.cs` runs the host's commands, `AutoFollow.cs` follows a player through MappingTheRealm's IPC (its `FollowObject` call never flies, so NekoBox runs its own loop), `Windows/` is the UI.
+- `NekoBox/`: the plugin. `Lobby/LobbyClient.cs` is the network client (keep it free of Dalamud types, the tests compile it), `Lobby/CommandRunner.cs` runs the host's commands, `AutoFollow*.cs` follows a party member over IPC: MappingTheRealm calculates paths, which are walked through the legacy `vnavmesh.Path.*` calls it still answers, because a new route of its own stops movement before starting. Out of sight, it asks the member's client for their location (`Lobby/LocationSharing.cs` answers, to party members only) and runs `/mtr travel`; MappingTheRealm refuses other movement until that ends. `Windows/` is the UI.
 - `NekoBox.Common/`: the protocol shared by plugin and server (hub interfaces, records, join codes, command validation).
 - `Data/cat.png`: the window background, embedded in the plugin. The plugin list icon is a separate copy in `MyDalamudPlugins`.
 - `NekoBox.Server/`: ASP.NET Core SignalR server. `LobbyStore.cs` holds all lobby rules in memory, `LobbyHub.cs` exposes them.
@@ -65,7 +65,7 @@ A received command runs as the player, and lobbies include other people, so trea
 - The server checks that the sender is the host and that the text is one slash command.
 - Each member opts in (`RunHostCommands`, off by default) and has an allowed list. Never widen these defaults without asking the user.
 - The client validates again, sanitises, rate limits and logs before running anything.
-- Share no more character data than a feature needs. Today that is name and home world.
+- Share no more character data than a feature needs. Today that is name and home world, plus zone and position, sent only to a lobby member in the same party who asks. Never log locations.
 
 ## Conventions
 

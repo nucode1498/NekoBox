@@ -66,6 +66,25 @@ public sealed class LobbyHub(LobbyStore store, LobbyNotifier notifier) : Hub<ILo
         return Task.CompletedTask;
     }
 
+    public Task RequestLocation(string memberId)
+    {
+        var (connectionId, callerId) = store.Peer(Key, memberId);
+        notifier.RequestLocation(connectionId, callerId);
+        return Task.CompletedTask;
+    }
+
+    public Task SendLocation(string memberId, MemberLocation location)
+    {
+        var (connectionId, callerId) = store.Peer(Key, memberId);
+        if (location?.IsValid() != true)
+        {
+            throw new LobbyException("That location is not valid.");
+        }
+
+        notifier.SendLocation(connectionId, callerId, location);
+        return Task.CompletedTask;
+    }
+
     private Task Send(Outbox outbox)
     {
         notifier.Send(outbox);
@@ -91,6 +110,12 @@ public sealed class LobbyNotifier(IHubContext<LobbyHub, ILobbyClient> hub)
 
     public void SendCommand(IReadOnlyList<string> connectionIds, string command) =>
         _ = hub.Clients.Clients(connectionIds).CommandReceived(command);
+
+    public void RequestLocation(string connectionId, string fromId) =>
+        _ = hub.Clients.Client(connectionId).LocationRequested(fromId);
+
+    public void SendLocation(string connectionId, string fromId, MemberLocation location) =>
+        _ = hub.Clients.Client(connectionId).LocationReceived(fromId, location);
 }
 
 /// <summary>Caps how fast one connection can call the hub.</summary>

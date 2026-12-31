@@ -164,6 +164,23 @@ public sealed class LobbyStore(TimeProvider time)
         }
     }
 
+    /// <summary>The connection of another member of the same lobby, and the caller's id to show them. Both must be approved.</summary>
+    public (string ConnectionId, string CallerId) Peer(string key, string memberId)
+    {
+        lock (sync)
+        {
+            if (!sessions.TryGetValue(key, out var caller) || !caller.Approved)
+            {
+                throw new LobbyException("Only approved members can do that.");
+            }
+
+            var peer = caller.Lobby.Sessions.Find(s => s.Id == memberId && s != caller && s.Approved);
+            return peer?.ConnectionId is { } connectionId
+                ? (connectionId, caller.Id)
+                : throw new LobbyException("That member is not in the lobby right now.");
+        }
+    }
+
     public Outbox Disconnected(string key, string connectionId)
     {
         lock (sync)

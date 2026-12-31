@@ -5,6 +5,18 @@ public sealed record MemberInfo(string Name, string World);
 
 public sealed record LobbyMember(string Id, string Name, string World, bool IsHost, bool IsOnline);
 
+/// <summary>Where a character stands, in world coordinates. Self-reported, like everything from a client.</summary>
+public sealed record MemberLocation(uint TerritoryId, float X, float Y, float Z)
+{
+    /// <summary>Far beyond the edge of any zone.</summary>
+    private const float MaxCoordinate = 10000f;
+
+    public bool IsValid() => TerritoryId != 0 && InRange(X) && InRange(Y) && InRange(Z);
+
+    // False for NaN too.
+    private static bool InRange(float value) => MathF.Abs(value) <= MaxCoordinate;
+}
+
 /// <summary>
 /// The lobby as one recipient may see it. Members waiting for approval get empty lists, and only the host sees
 /// <see cref="Pending"/>. <see cref="Revision"/> increases with every change, so older snapshots can be dropped.
@@ -31,6 +43,12 @@ public interface ILobbyHub
     Task ApproveMember(string memberId);
     Task RemoveMember(string memberId);
     Task SendCommand(string command);
+
+    /// <summary>Asks another approved member where they are. They may choose not to answer.</summary>
+    Task RequestLocation(string memberId);
+
+    /// <summary>Answers a member who asked. Nobody else sees it.</summary>
+    Task SendLocation(string memberId, MemberLocation location);
 }
 
 /// <summary>Calls the server makes to a client.</summary>
@@ -39,6 +57,8 @@ public interface ILobbyClient
     Task LobbyChanged(LobbyState state);
     Task LobbyClosed(string reason);
     Task CommandReceived(string command);
+    Task LocationRequested(string memberId);
+    Task LocationReceived(string memberId, MemberLocation location);
 }
 
 public static class Protocol

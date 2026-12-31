@@ -7,13 +7,20 @@ NekoBox is a Dalamud plugin for multiboxing. A host creates a lobby, others join
 | `/nekobox` | Opens the lobby window |
 | `/nekobox s /p hello` | Host only: every other member enters `/p hello` in chat |
 | `/nekobox wait 2.2` | Host only: waits 2.2 seconds before sending the next command (60 at most) |
-| `/nekobox autofollow First Last` | Follows that nearby player until you stop it. Add `@World` if two share a name |
+| `/nekobox autofollow First Last` | Follows that party member until you stop it. Add `@World` if two share a name |
 | `/nekobox autofollow target` | Follows the player you have targeted |
 | `/nekobox autofollow off` | Stops following |
 
 `/nb` is short for `/nekobox`. Sending works in game macros too.
 
-Auto-follow needs the MappingTheRealm plugin. It stops moving within the distance set in Settings (0.1 to 30 yalms) and moves again when the player does. To have members follow someone, use `/nb s /nb autofollow First Last`. `/nb` is on the default allowed list; anyone who has saved settings before may need to add it. With `target`, each member follows whoever they have targeted themselves.
+Auto-follow needs the MappingTheRealm plugin. It stops moving within the distance set in Settings (0.3 to 15 yalms, but never closer than 2 outside instances) and moves again when the player does. It mounts as soon as they start to (using the mount picked in Settings, or Mount Roulette), flies when they fly, dismounts once it has caught up with them on foot, and sprints when they are sprinting on the move, or when further behind than 15 yalms. To have members follow someone, use `/nb s /nb autofollow First Last`. `/nb` is on the default allowed list; anyone who has saved settings before may need to add it. With `target`, each member follows whoever they have targeted themselves.
+
+It only follows members of your own party, and not in a cross-world party. When the one you follow is out of sight, auto-follow asks their NekoBox where they are, over the lobby, and goes there with `/mtr travel`. It leaves that journey alone for 15 seconds, then follows as usual if they are in sight, or asks again. This needs both of you approved in the same lobby, on a NekoBox version that has it. Each of these can be turned off in Settings:
+
+- **Cross-zone travel:** travels to them when they are in another zone.
+- **Long-distance travel:** travels to them when they are out of sight in the same zone.
+
+MappingTheRealm picks the route, including any teleport, and uses the mount and teleport options in its own settings. It does not travel to housing districts this way, and nobody answers from inside a duty. Teleports cost gil. If they cast Teleport while in sight, auto-follow waits, then accepts a teleport offer that appears within 3 seconds of the cast ending. This recognises the offer by the word "teleport", so it works on an English game client only.
 
 It uses the server at `https://nekobox-iwn7.onrender.com` unless you change it in Settings. To run your own, see below.
 
@@ -53,7 +60,8 @@ The free server sleeps after 15 minutes without traffic, so the first connection
 
 - The host must approve each person who asks to join. Names are self-reported, so check who is asking.
 - Members ignore the host's commands until they turn on "Run commands the host sends". Even then, only commands on their allowed list run, unless they choose to allow any.
-- The server sees character names, home worlds and commands, and could send commands itself. Only use a server run by someone you trust.
+- NekoBox tells others in your party who are in the same lobby which zone you are in and where, when their auto-follow asks. The server passes this on and does not keep it.
+- The server sees character names, home worlds, commands and those locations, and could send commands itself. Only use a server run by someone you trust.
 
 ## Build and test
 
