@@ -6,12 +6,11 @@ A Dalamud (FFXIV) plugin for multiboxing over the internet. A host creates a lob
 
 ## Layout
 
-- `NekoBox/`: the plugin. `Lobby/LobbyClient.cs` is the network client (keep it free of Dalamud types, the tests compile it), `Lobby/CommandRunner.cs` runs the host's commands, `Windows/` is the UI.
+- `NekoBox/`: the plugin. `Lobby/LobbyClient.cs` is the network client (keep it free of Dalamud types, the tests compile it), `Lobby/CommandRunner.cs` runs the host's commands, `AutoFollow.cs` follows a player through MappingTheRealm's IPC (its `FollowObject` call never flies, so NekoBox runs its own loop), `Windows/` is the UI.
 - `NekoBox.Common/`: the protocol shared by plugin and server (hub interfaces, records, join codes, command validation).
 - `Data/cat.png`: the window background, embedded in the plugin. The plugin list icon is a separate copy in `MyDalamudPlugins`.
 - `NekoBox.Server/`: ASP.NET Core SignalR server. `LobbyStore.cs` holds all lobby rules in memory, `LobbyHub.cs` exposes them.
 - `NekoBox.Server.Tests/`: store tests, plus end-to-end tests using the real client and server.
-- `MeowNET/`, `MeowNET.csproj`, `Properties/`: ILSpy output of MeowNET 0.0.0.2. Local reference only: gitignored and not in the solution, so absent from a fresh clone. See below.
 - `.github/workflows/`: `build.yml` (build and publish), `pr-build.yml` (PR build). Neither runs the tests.
 
 ## Build
@@ -26,8 +25,6 @@ dotnet run --project NekoBox.Server -c Release    # http://localhost:5210; see R
 
 - The package (`latest.zip` and `NekoBox.json`) lands in `NekoBox/bin/x64/Release/NekoBox/` for solution builds, but in `NekoBox/bin/Release/NekoBox/` when building the csproj directly. CI expects the `x64` path.
 - Tests cover the server and network client only. The UI and `CommandRunner` have to be checked in game, so say so when a change to them has only been compiled.
-- Name the solution explicitly: a local `MeowNET.csproj` in the root makes a bare `dotnet build` ambiguous.
-- Do not add `MeowNET.csproj` to the solution. It does not compile, and its default globs also pull in every other project's `.cs` files.
 
 ## Lobby design
 
@@ -37,6 +34,7 @@ dotnet run --project NekoBox.Server -c Release    # http://localhost:5210; see R
 - The server listens on loopback unless `Hosted` is true, which the `Dockerfile` sets. It rate limits hub connections by `CF-Connecting-IP`, which is only trustworthy behind Cloudflare: the tunnel and Render both are (Render checked 2026-12-28). For any other host, compare `/ip` with your real address.
 - `/` is the health check. Keep it outside the rate limit, or Render will restart the server.
 - Lobbies are in memory, so run exactly one instance. Every restart or deploy closes them.
+- NekoBox has its own server. Do not point it at `meow.puni.sh`, the MeowNET plugin's server, without the user's say-so.
 - Plugin and server share `NekoBox.Common`, so a protocol change means updating both together. There is no version check yet.
 
 ## Publishing
@@ -58,22 +56,6 @@ Docs: https://dalamud.dev/ (API changes per version: https://dalamud.dev/version
 - Undo everything in `Dispose()`: event handlers, commands, windows, hooks, connections. Plugins are reloaded without restarting the game.
 - ImGui is `Dalamud.Bindings.ImGui`. Use `ImRaii` for scoped calls and multiply pixel sizes by `ImGuiHelpers.GlobalScale`.
 - Log through `Plugin.Log` (view with `/xllog`).
-
-## MeowNET reference
-
-Read it to understand the approach, then write NekoBox's own implementation. Its manifest names `https://github.com/PunishXIV/MeowNET`, which returned 404 on 2026-12-27, and no licence was found. This repo is public and AGPL-3.0, so do not copy MeowNET code into `NekoBox/` or commit the decompiled files unless the user confirms they have permission.
-
-How it works:
-
-- **Transport** (`Network.cs`): a SignalR client connected to `https://meow.puni.sh/hub`, a third-party server. A random per-session key is the access token. It reconnects with backoff and rejoins the lobby by code.
-- **Lobby:** the host calls `Create` and gets a join code; others call `Join`. The server broadcasts `RosterChanged` and `LobbyClosed`. The UI shows a maximum of 24 members.
-- **Status** (`Plugin.cs`): each client polls once a second and sends changes: name, content ID, worlds, territory, position, job. Position-only changes are throttled.
-- **Commands** (`Chat.cs`): the host sends `RunCommand`; the other members receive `CommandRunning`, hop to the framework thread, sanitise the text and submit it with `UIModule.ProcessChatBoxEntry`. Only a single line starting with `/` is accepted, so plain text needs a channel command such as `/p hello`. The host does not run it.
-- **Party** (`Party.cs`): the host invites members through `InfoProxyPartyInvite`. Members auto-accept the `SelectYesno` prompt only within 30 seconds and only if the inviter's name and home world match the host.
-
-Not in this repo: the server, and `MeowNET.Common` (`Roster`, `RosterMember`, `MemberStatus`, `Position`, `JoinCode`, `ChatCommand`), which was referenced as a DLL and not decompiled.
-
-NekoBox has its own server. Do not point it at `meow.puni.sh` without the user's say-so.
 
 ## Remote commands
 

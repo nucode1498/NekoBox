@@ -48,6 +48,23 @@ public class ConfigWindow : Window
         ImGui.Spacing();
         ImGui.Separator();
 
+        ImGui.Text("Auto-follow distance");
+        var distance = configuration.AutoFollowDistance;
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.SliderFloat("##autoFollowDistance", ref distance, AutoFollow.MinDistance, AutoFollow.MaxDistance, "%.1f yalms"))
+        {
+            // Clamped because Ctrl+click lets any number be typed.
+            configuration.AutoFollowDistance = Math.Clamp(MathF.Round(distance, 1), AutoFollow.MinDistance, AutoFollow.MaxDistance);
+        }
+
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            configuration.Save();
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator();
+
         var runHostCommands = configuration.RunHostCommands;
         if (ImGui.Checkbox("Run commands the host sends", ref runHostCommands))
         {

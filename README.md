@@ -7,8 +7,13 @@ NekoBox is a Dalamud plugin for multiboxing. A host creates a lobby, others join
 | `/nekobox` | Opens the lobby window |
 | `/nekobox s /p hello` | Host only: every other member enters `/p hello` in chat |
 | `/nekobox wait 2.2` | Host only: waits 2.2 seconds before sending the next command (60 at most) |
+| `/nekobox autofollow First Last` | Follows that nearby player until you stop it. Add `@World` if two share a name |
+| `/nekobox autofollow target` | Follows the player you have targeted |
+| `/nekobox autofollow off` | Stops following |
 
 `/nb` is short for `/nekobox`. Sending works in game macros too.
+
+Auto-follow needs the MappingTheRealm plugin. It stops moving within the distance set in Settings (0.1 to 30 yalms) and moves again when the player does. To have members follow someone, use `/nb s /nb autofollow First Last`. `/nb` is on the default allowed list; anyone who has saved settings before may need to add it. With `target`, each member follows whoever they have targeted themselves.
 
 It uses the server at `https://nekobox-iwn7.onrender.com` unless you change it in Settings. To run your own, see below.
 

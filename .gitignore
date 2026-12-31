@@ -2,8 +2,3 @@
 obj/
 bin/
 *.user
-
-# Decompiled MeowNET, local reference only
-/MeowNET/
-/MeowNET.csproj
-/Properties/

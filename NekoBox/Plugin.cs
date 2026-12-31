@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.Command;
 using Dalamud.Game.Text;
 using Dalamud.Interface.Windowing;
@@ -24,6 +25,9 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
     [PluginService] internal static IChatGui ChatGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+    [PluginService] internal static IObjectTable ObjectTable { get; private set; } = null!;
+    [PluginService] internal static ICondition Condition { get; private set; } = null!;
+    [PluginService] internal static ITargetManager TargetManager { get; private set; } = null!;
 
     private const string CommandName = "/nekobox";
     private const string CommandAlias = "/nb";
@@ -33,10 +37,13 @@ public sealed class Plugin : IDalamudPlugin
         ("/nb", "Open or close this window."),
         ("/nb s <command>", "Send a command to every other member, such as /nb s /p hello. Host only."),
         ("/nb wait <seconds>", $"Wait before sending the next command, such as /nb wait 2.2. Up to {MaxWaitSeconds} seconds. Host only."),
+        ("/nb autofollow <name>", "Follow a nearby player, such as /nb autofollow First Last. Needs MappingTheRealm."),
+        ("/nb autofollow target", "Follow the player you have targeted."),
+        ("/nb autofollow off", "Stop following."),
     ];
 
     private const double MaxWaitSeconds = 60;
-    private const string Usage = "Use /nekobox to open the window, /nekobox s <command> to send a command, or /nekobox wait <seconds> to delay the next one.";
+    private const string Usage = "Use /nekobox to open the window, /nekobox s <command> to send a command, /nekobox wait <seconds> to delay the next one, or /nekobox autofollow <name> to follow a player.";
     private const string HostOnly = "Only the host of a lobby can do that.";
 
     public Configuration Configuration { get; init; }
@@ -44,6 +51,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly WindowSystem windowSystem = new("NekoBox");
     private readonly CommandRunner commandRunner;
+    private readonly AutoFollow autoFollow;
     private readonly ConfigWindow configWindow;
     private readonly MainWindow mainWindow;
     private readonly bool ownsAlias;
@@ -54,6 +62,7 @@ public sealed class Plugin : IDalamudPlugin
         Lobby = new LobbyClient((ex, message) => Log.Error(ex, message));
         commandRunner = new CommandRunner(Configuration, Lobby);
         Lobby.OnSent += OnSent;
+        autoFollow = new AutoFollow(Configuration);
 
         configWindow = new ConfigWindow(Configuration);
         mainWindow = new MainWindow(this);
@@ -62,7 +71,7 @@ public sealed class Plugin : IDalamudPlugin
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open the NekoBox lobby window.\n/nekobox s <command> → Send a command to every lobby member, such as /nekobox s /p hello\n/nekobox wait <seconds> → Wait before sending the next command, such as /nekobox wait 2.2"
+            HelpMessage = "Open the NekoBox lobby window.\n/nekobox s <command> → Send a command to every lobby member, such as /nekobox s /p hello\n/nekobox wait <seconds> → Wait before sending the next command, such as /nekobox wait 2.2\n/nekobox autofollow <name> → Follow a nearby player. Use target for your current target, or off to stop."
         });
 
         // Another plugin may already use the short name. Only remove it later if it is ours.
@@ -97,6 +106,7 @@ public sealed class Plugin : IDalamudPlugin
 
         Lobby.OnSent -= OnSent;
         commandRunner.Dispose();
+        autoFollow.Dispose();
         Lobby.Dispose();
     }
 
@@ -124,9 +134,37 @@ public sealed class Plugin : IDalamudPlugin
         {
             WaitBeforeNext(parts.Length > 1 ? parts[1] : "");
         }
+        else if (parts[0].Equals("autofollow", StringComparison.OrdinalIgnoreCase))
+        {
+            Follow(parts.Length > 1 ? parts[1].Trim() : "");
+        }
         else
         {
             ChatGui.PrintError(Usage, "NekoBox");
+        }
+    }
+
+    private void Follow(string target)
+    {
+        // A character's name is always two words, so neither keyword can be mistaken for one.
+        if (target.Length == 0 || target.Equals("off", StringComparison.OrdinalIgnoreCase))
+        {
+            PrintEcho(autoFollow.Stop() ? "Stopped following." : "Not following anyone.");
+        }
+        else if (!target.Equals("target", StringComparison.OrdinalIgnoreCase))
+        {
+            autoFollow.Start(target);
+        }
+        else if (TargetManager.Target is IPlayerCharacter selected
+            && selected.GameObjectId != ObjectTable.LocalPlayer?.GameObjectId
+            && selected.HomeWorld.IsValid)
+        {
+            // By name, so following carries on after the selection changes.
+            autoFollow.Start($"{selected.Name.TextValue}@{selected.HomeWorld.Value.Name}");
+        }
+        else
+        {
+            ChatGui.PrintError("Target another player first.", "NekoBox");
         }
     }
 
@@ -186,5 +224,9 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    private void OnLogout(int type, int code) => Lobby.Leave();
+    private void OnLogout(int type, int code)
+    {
+        autoFollow.Stop();
+        Lobby.Leave();
+    }
 }
