@@ -14,7 +14,7 @@ using NekoBox.Common;
 namespace NekoBox;
 
 /// <summary>
-/// Catching up with a party member who is out of sight, and going along with their teleports. The member's own
+/// Catching up with a party member who is out of sight or too far to walk to, and going along with their teleports. The member's own
 /// NekoBox says where they are, over the lobby, and MappingTheRealm's travel command finds the way there.
 /// </summary>
 public sealed partial class AutoFollow
@@ -25,14 +25,20 @@ public sealed partial class AutoFollow
     private const int TravelTickMs = 5000;
 
     /// <summary>How long a journey is left alone once started.</summary>
-    private const int CommitMs = 15000;
+    private const int CommitMs = 10000;
 
     private const int AnswerTimeoutMs = 5000;
     private const int StopRetryMs = 1000;
     private const int OfferWindowMs = 3000;
 
+    /// <summary>Time for players nearby to appear after a teleport, before one is taken to be out of sight.</summary>
+    private const int ArrivalGraceMs = 1000;
+
     /// <summary>Closer than this and still out of sight, there is nothing more to travel.</summary>
     private const float ArrivedDistance = 10f;
+
+    /// <summary>Further than this, travel to them even while the game still lists them as nearby.</summary>
+    private const float FollowRange = 100f;
 
     private long nextTravelAt;
     private string? askedId;
@@ -43,18 +49,28 @@ public sealed partial class AutoFollow
     /// <summary>Where the journey we started goes. Null when there is none.</summary>
     private MemberLocation? journey;
     private long journeyStopAt;
+
+    /// <summary>Set when no path led to them, until a journey has been tried.</summary>
+    private bool unreachable;
     private bool targetTeleporting;
     private long acceptOfferUntil;
+
+    /// <summary>While an accepted teleport has yet to happen, when to give up on it. Otherwise zero.</summary>
+    private long acceptedUntil;
+    private bool acceptedZoning;
 
     private void ResetTravel()
     {
         EndJourney(Environment.TickCount64);
         journey = null;
         journeyStopAt = 0;
+        unreachable = false;
         nextTravelAt = 0;
         ForgetLocation();
         targetTeleporting = false;
         acceptOfferUntil = 0;
+        acceptedUntil = 0;
+        acceptedZoning = false;
     }
 
     private void ForgetLocation()
@@ -68,12 +84,33 @@ public sealed partial class AutoFollow
     private void OnZoning(long now)
     {
         ForgetLocation();
+        unreachable = false;
+        if (acceptedUntil != 0)
+        {
+            // Their teleport brought us along, so there is no journey to leave alone.
+            acceptedZoning = true;
+            nextTravelAt = now + ArrivalGraceMs;
+            return;
+        }
+
         nextTravelAt = Math.Max(nextTravelAt, now + TravelTickMs);
     }
 
-    /// <summary>True while the target casts Teleport, and just after, when their offer may arrive.</summary>
+    /// <summary>True while the target casts Teleport, just after, when their offer may arrive, and until an accepted one happens.</summary>
     private bool AwaitingTeleportOffer(IPlayerCharacter? target, long now)
     {
+        if (acceptedUntil != 0)
+        {
+            if (!acceptedZoning && now < acceptedUntil)
+            {
+                return true;
+            }
+
+            acceptedUntil = 0;
+            acceptedZoning = false;
+            targetTeleporting = false;
+        }
+
         if (target is { IsCasting: true, CastActionId: TeleportAction } && target.CastActionType == (byte)ActionType.Action)
         {
             targetTeleporting = true;
@@ -105,7 +142,8 @@ public sealed partial class AutoFollow
         }
 
         acceptOfferUntil = 0;
-        nextTravelAt = now + CommitMs;
+        acceptedUntil = now + CommitMs;
+        acceptedZoning = false;
         Plugin.PrintEcho("Accepting the teleport offer.");
         addon->AtkUnitBase.FireCallbackInt(0);
     }
@@ -160,7 +198,23 @@ public sealed partial class AutoFollow
         return false;
     }
 
-    /// <summary>Gets closer to a party member who is not in sight.</summary>
+    private bool ShouldTravelTo(IPlayerCharacter player, IPlayerCharacter target) =>
+        (unreachable || Vector3.Distance(player.Position, target.Position) > FollowRange) && CanTravelWithinZone();
+
+    private bool CanTravelWithinZone() =>
+        !InInstance && configuration.AutoFollowLongDistance && FindInLobby() is not null;
+
+    /// <summary>The followed player as a lobby member who can be asked where they are, or null.</summary>
+    private LobbyMember? FindInLobby() =>
+        lobby.State is { IsApproved: true } state
+            ? state.Members.FirstOrDefault(member =>
+                member.Id != state.SelfId
+                && member.IsOnline
+                && member.Name.Equals(targetName, StringComparison.OrdinalIgnoreCase)
+                && member.World.Equals(targetWorld, StringComparison.OrdinalIgnoreCase))
+            : null;
+
+    /// <summary>Gets closer to a party member who is too far away to follow as usual.</summary>
     private void Travel(IPlayerCharacter player, long now)
     {
         // A path still being looked for was to where they were last seen.
@@ -187,14 +241,7 @@ public sealed partial class AutoFollow
     private void AskLocation(long now)
     {
         nextTravelAt = now + TravelTickMs;
-        var member = lobby.State is { IsApproved: true } state
-            ? state.Members.FirstOrDefault(member =>
-                member.Id != state.SelfId
-                && member.IsOnline
-                && member.Name.Equals(targetName, StringComparison.OrdinalIgnoreCase)
-                && member.World.Equals(targetWorld, StringComparison.OrdinalIgnoreCase))
-            : null;
-        if (member is null)
+        if (FindInLobby() is not { } member)
         {
             throw new InvalidOperationException($"{targetName} is out of sight, and not in your NekoBox lobby to ask where they are.");
         }
@@ -228,6 +275,13 @@ public sealed partial class AutoFollow
             if (EndJourney(now))
             {
                 answer = null;
+                if (unreachable)
+                {
+                    // Travel cannot get any closer, so give them time to move before looking for a path again.
+                    unreachable = false;
+                    retryAt = now + FailureRetryMs;
+                }
+
                 nextTravelAt = now + TravelTickMs;
             }
 
@@ -264,6 +318,7 @@ public sealed partial class AutoFollow
         }
 
         journey = location;
+        unreachable = false;
         journeyStopAt = 0;
         lastFailure = null;
         Plugin.PrintEcho($"Travelling to {targetName}.");

@@ -31,6 +31,8 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static ITargetManager TargetManager { get; private set; } = null!;
+    [PluginService] internal static IDtrBar DtrBar { get; private set; } = null!;
+    [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
 
     private const string CommandName = "/nekobox";
     private const string CommandAlias = "/nb";
@@ -58,6 +60,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly LocationSharing locationSharing;
     private readonly ConfigWindow configWindow;
     private readonly MainWindow mainWindow;
+    private readonly ServerBarIcon serverBarIcon;
     private readonly bool ownsAlias;
 
     public Plugin()
@@ -73,6 +76,7 @@ public sealed class Plugin : IDalamudPlugin
         mainWindow = new MainWindow(this);
         windowSystem.AddWindow(configWindow);
         windowSystem.AddWindow(mainWindow);
+        serverBarIcon = new ServerBarIcon(ToggleMainUi);
 
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
@@ -90,6 +94,7 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         PluginInterface.UiBuilder.Draw += windowSystem.Draw;
+        PluginInterface.UiBuilder.Draw += serverBarIcon.Draw;
         PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
         ClientState.Logout += OnLogout;
@@ -99,6 +104,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         ClientState.Logout -= OnLogout;
         PluginInterface.UiBuilder.Draw -= windowSystem.Draw;
+        PluginInterface.UiBuilder.Draw -= serverBarIcon.Draw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
         CommandManager.RemoveHandler(CommandName);
@@ -108,6 +114,7 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         windowSystem.RemoveAllWindows();
+        serverBarIcon.Dispose();
 
         Lobby.OnSent -= OnSent;
         commandRunner.Dispose();

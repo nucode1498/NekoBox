@@ -248,7 +248,8 @@ public sealed partial class AutoFollow : IDisposable
             return;
         }
 
-        if (target is null)
+        // The game can list party members from right across a zone, so being listed is not enough to follow on foot.
+        if (target is null || ShouldTravelTo(player, target))
         {
             lastSeenAt = null;
             try
@@ -269,7 +270,7 @@ public sealed partial class AutoFollow : IDisposable
             return;
         }
 
-        // In sight, so follow as usual. A short wait before travelling rides out a flicker.
+        // Close enough to follow as usual. A short wait before travelling rides out a flicker.
         ForgetLocation();
         nextTravelAt = now + 1000;
 
@@ -404,6 +405,10 @@ public sealed partial class AutoFollow : IDisposable
         {
             search = null;
             Walk(found.GetAwaiter().GetResult());
+            if (unreachable)
+            {
+                return;
+            }
         }
 
         if (search is not null)
@@ -446,6 +451,12 @@ public sealed partial class AutoFollow : IDisposable
     {
         if (path.Length == 0)
         {
+            if (CanTravelWithinZone())
+            {
+                unreachable = true;
+                return;
+            }
+
             throw new InvalidOperationException("No path reaches them.");
         }
 
