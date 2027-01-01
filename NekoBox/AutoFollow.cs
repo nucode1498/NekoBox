@@ -66,6 +66,7 @@ public sealed partial class AutoFollow : IDisposable
     private readonly Configuration configuration;
     private readonly LobbyClient lobby;
     private readonly TrapAvoidance traps;
+    private readonly MobAvoidance mobs;
     private readonly ICallGateSubscriber<Vector3, Vector3, float, CancellationToken, Task<Vector3[]>> findWalkingPath;
     private readonly ICallGateSubscriber<Vector3, Vector3, bool, CancellationToken, Task<Vector3[]>> findPath;
     private readonly ICallGateSubscriber<List<Vector3>, bool, object> moveAlong;
@@ -91,11 +92,12 @@ public sealed partial class AutoFollow : IDisposable
     private string? lastFailure;
     private long missingSince;
 
-    public AutoFollow(Configuration configuration, LobbyClient lobby, TrapAvoidance traps)
+    public AutoFollow(Configuration configuration, LobbyClient lobby, TrapAvoidance traps, MobAvoidance mobs)
     {
         this.configuration = configuration;
         this.lobby = lobby;
         this.traps = traps;
+        this.mobs = mobs;
         var plugin = Plugin.PluginInterface;
         findWalkingPath = plugin.GetIpcSubscriber<Vector3, Vector3, float, CancellationToken, Task<Vector3[]>>("MappingTheRealm.CalculateWalkingPath");
         findPath = plugin.GetIpcSubscriber<Vector3, Vector3, bool, CancellationToken, Task<Vector3[]>>("MappingTheRealm.CalculatePath");
@@ -179,6 +181,7 @@ public sealed partial class AutoFollow : IDisposable
         // Leave alone any movement that following did not start.
         if (walking)
         {
+            mobs.Forget();
             try
             {
                 if (isMoving.InvokeFunc())
@@ -288,6 +291,15 @@ public sealed partial class AutoFollow : IDisposable
 
         if (distance <= FollowDistance)
         {
+            if (mobs.StepAway(player.Position))
+            {
+                // So that stopping auto-follow stops this too.
+                walking = true;
+                search = null;
+                goal = null;
+                return;
+            }
+
             StopMoving();
             lastFailure = null;
             return;
@@ -475,7 +487,7 @@ public sealed partial class AutoFollow : IDisposable
 
         // A path starts where the search did. Going back there would be a step backwards by now.
         var skip = path.Length > 1 && Vector3.Distance(path[0], searchFrom) < DriftDistance ? 1 : 0;
-        moveAlong.InvokeAction(path.Skip(skip).ToList(), searchFlying);
+        mobs.Follow(path.Skip(skip).ToList(), searchFlying);
         walking = true;
         restingAt = null;
     }

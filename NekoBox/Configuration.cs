@@ -53,6 +53,9 @@ public class Configuration : IPluginConfiguration
 
     private float trapRange = 50f;
 
+    /// <summary>Whether MappingTheRealm's movement keeps away from mobs in deep dungeons that would notice the character.</summary>
+    public bool AvoidMobs { get; set; } = true;
+
     public void Save()
     {
         Plugin.PluginInterface.SavePluginConfig(this);

@@ -93,6 +93,11 @@ public class ConfigWindow : Window
         ImGui.Spacing();
         ImGui.Separator();
 
+        DrawMobs();
+
+        ImGui.Spacing();
+        ImGui.Separator();
+
         var runHostCommands = configuration.RunHostCommands;
         if (ImGui.Checkbox("Run commands the host sends", ref runHostCommands))
         {
@@ -137,6 +142,18 @@ public class ConfigWindow : Window
             allowedCommands = string.Join('\n', configuration.AllowedCommands);
             configuration.Save();
         }
+    }
+
+    private void DrawMobs()
+    {
+        var avoidMobs = configuration.AvoidMobs;
+        if (ImGui.Checkbox("Avoid mobs in deep dungeons", ref avoidMobs))
+        {
+            configuration.AvoidMobs = avoidMobs;
+            configuration.Save();
+        }
+
+        ImGui.TextWrapped("Needs Palantir and MappingTheRealm. Goes around the sight and proximity areas Palantir draws, or waits until the way is clear. Walks instead of running near sound-aggro mobs, even while you are in combat. Mobs already in combat are ignored.");
     }
 
     private void DrawTraps()

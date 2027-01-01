@@ -97,6 +97,9 @@ public sealed unsafe class TrapAvoidance : IDisposable
     /// <summary>Goes up when the circles change, which existing paths take no notice of.</summary>
     public int Version { get; private set; }
 
+    /// <summary>The possible traps being avoided.</summary>
+    public IReadOnlyCollection<Vector3> Avoided => circles.Keys;
+
     public TrapAvoidance(Configuration configuration)
     {
         this.configuration = configuration;

@@ -58,6 +58,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WindowSystem windowSystem = new("NekoBox");
     private readonly CommandRunner commandRunner;
     private readonly TrapAvoidance trapAvoidance;
+    private readonly MobAvoidance mobAvoidance;
     private readonly AutoFollow autoFollow;
     private readonly LocationSharing locationSharing;
     private readonly ConfigWindow configWindow;
@@ -71,9 +72,10 @@ public sealed class Plugin : IDalamudPlugin
         Lobby = new LobbyClient((ex, message) => Log.Error(ex, message));
         commandRunner = new CommandRunner(Configuration, Lobby);
         Lobby.OnSent += OnSent;
-        // Before auto-follow, so that its paths use the latest circles.
+        // Before auto-follow, so that its paths use the latest traps and mobs.
         trapAvoidance = new TrapAvoidance(Configuration);
-        autoFollow = new AutoFollow(Configuration, Lobby, trapAvoidance);
+        mobAvoidance = new MobAvoidance(Configuration, trapAvoidance);
+        autoFollow = new AutoFollow(Configuration, Lobby, trapAvoidance, mobAvoidance);
         locationSharing = new LocationSharing(Lobby);
 
         configWindow = new ConfigWindow(Configuration);
@@ -123,6 +125,7 @@ public sealed class Plugin : IDalamudPlugin
         Lobby.OnSent -= OnSent;
         commandRunner.Dispose();
         autoFollow.Dispose();
+        mobAvoidance.Dispose();
         trapAvoidance.Dispose();
         locationSharing.Dispose();
         Lobby.Dispose();

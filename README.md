@@ -28,6 +28,15 @@ In deep dungeons, NekoBox has MappingTheRealm route around the possible traps th
 - The room a floor starts in is left out, and so is the rest of a room once its trap is triggered. After Sight or Safety, only traps in view count.
 - MappingTheRealm rounds four traps per route at most. Past that, or when a trap covers the only way, it walks straight through.
 
+NekoBox also keeps MappingTheRealm's movement in deep dungeons away from mobs that are not fighting, whether auto-follow or something else started it. This can be turned off in Settings:
+
+- Paths stay at least 0.5 yalms outside the sight and proximity areas that Palantir draws, whether or not it is set to draw them. NekoBox replaces a path that would enter one. When there is no other way, it stops and carries on once there is. Move your character to cancel.
+- Once auto-follow has caught up and you stand still, it also steps out of an area that reaches you, such as a patrol's. It does not do so in combat or while casting.
+- Near sound-aggro mobs, the character walks instead of running, also when you move it yourself or are in combat.
+- A `/mtr travel` route that has to be replaced ends at the same place, but anything it was going to do there is left out.
+- Only movement through MappingTheRealm is covered, so not BossMod's, nor your own.
+- The areas come from Palantir's internal list of mobs, so an update of Palantir can break this. NekoBox says so in chat if it does.
+
 It uses the server at `https://nekobox-iwn7.onrender.com` unless you change it in Settings. To run your own, see below.
 
 ## Run the server on your PC
