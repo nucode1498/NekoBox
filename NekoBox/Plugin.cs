@@ -33,6 +33,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static ITargetManager TargetManager { get; private set; } = null!;
     [PluginService] internal static IDtrBar DtrBar { get; private set; } = null!;
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
+    [PluginService] internal static IGameInteropProvider GameInterop { get; private set; } = null!;
 
     private const string CommandName = "/nekobox";
     private const string CommandAlias = "/nb";
@@ -56,6 +57,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly WindowSystem windowSystem = new("NekoBox");
     private readonly CommandRunner commandRunner;
+    private readonly TrapAvoidance trapAvoidance;
     private readonly AutoFollow autoFollow;
     private readonly LocationSharing locationSharing;
     private readonly ConfigWindow configWindow;
@@ -69,7 +71,9 @@ public sealed class Plugin : IDalamudPlugin
         Lobby = new LobbyClient((ex, message) => Log.Error(ex, message));
         commandRunner = new CommandRunner(Configuration, Lobby);
         Lobby.OnSent += OnSent;
-        autoFollow = new AutoFollow(Configuration, Lobby);
+        // Before auto-follow, so that its paths use the latest circles.
+        trapAvoidance = new TrapAvoidance(Configuration);
+        autoFollow = new AutoFollow(Configuration, Lobby, trapAvoidance);
         locationSharing = new LocationSharing(Lobby);
 
         configWindow = new ConfigWindow(Configuration);
@@ -119,6 +123,7 @@ public sealed class Plugin : IDalamudPlugin
         Lobby.OnSent -= OnSent;
         commandRunner.Dispose();
         autoFollow.Dispose();
+        trapAvoidance.Dispose();
         locationSharing.Dispose();
         Lobby.Dispose();
     }

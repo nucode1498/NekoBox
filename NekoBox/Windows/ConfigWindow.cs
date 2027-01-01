@@ -88,6 +88,11 @@ public class ConfigWindow : Window
         ImGui.Spacing();
         ImGui.Separator();
 
+        DrawTraps();
+
+        ImGui.Spacing();
+        ImGui.Separator();
+
         var runHostCommands = configuration.RunHostCommands;
         if (ImGui.Checkbox("Run commands the host sends", ref runHostCommands))
         {
@@ -132,5 +137,30 @@ public class ConfigWindow : Window
             allowedCommands = string.Join('\n', configuration.AllowedCommands);
             configuration.Save();
         }
+    }
+
+    private void DrawTraps()
+    {
+        var avoidTraps = configuration.AvoidTraps;
+        if (ImGui.Checkbox("Avoid Palantir's traps in deep dungeons", ref avoidTraps))
+        {
+            configuration.AvoidTraps = avoidTraps;
+            configuration.Save();
+        }
+
+        using var disabled = ImRaii.Disabled(!configuration.AvoidTraps);
+        var range = configuration.TrapRange;
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.SliderFloat("##trapRange", ref range, TrapAvoidance.MinRange, TrapAvoidance.MaxRange, "Traps within %.0f yalms"))
+        {
+            configuration.TrapRange = MathF.Round(range);
+        }
+
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            configuration.Save();
+        }
+
+        ImGui.TextWrapped("Needs Palantir and MappingTheRealm. Applies to every route MappingTheRealm plans, but it may still cross a trap when there is no short way around.");
     }
 }

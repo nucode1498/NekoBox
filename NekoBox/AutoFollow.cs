@@ -65,6 +65,7 @@ public sealed partial class AutoFollow : IDisposable
 
     private readonly Configuration configuration;
     private readonly LobbyClient lobby;
+    private readonly TrapAvoidance traps;
     private readonly ICallGateSubscriber<Vector3, Vector3, float, CancellationToken, Task<Vector3[]>> findWalkingPath;
     private readonly ICallGateSubscriber<Vector3, Vector3, bool, CancellationToken, Task<Vector3[]>> findPath;
     private readonly ICallGateSubscriber<List<Vector3>, bool, object> moveAlong;
@@ -82,6 +83,7 @@ public sealed partial class AutoFollow : IDisposable
     private Vector3? restingAt;
     private Vector3? lastSeenAt;
     private bool walking;
+    private int trapVersion;
     private long nextTickAt;
     private long retryAt;
     private long mountRetryAt;
@@ -89,10 +91,11 @@ public sealed partial class AutoFollow : IDisposable
     private string? lastFailure;
     private long missingSince;
 
-    public AutoFollow(Configuration configuration, LobbyClient lobby)
+    public AutoFollow(Configuration configuration, LobbyClient lobby, TrapAvoidance traps)
     {
         this.configuration = configuration;
         this.lobby = lobby;
+        this.traps = traps;
         var plugin = Plugin.PluginInterface;
         findWalkingPath = plugin.GetIpcSubscriber<Vector3, Vector3, float, CancellationToken, Task<Vector3[]>>("MappingTheRealm.CalculateWalkingPath");
         findPath = plugin.GetIpcSubscriber<Vector3, Vector3, bool, CancellationToken, Task<Vector3[]>>("MappingTheRealm.CalculatePath");
@@ -414,6 +417,16 @@ public sealed partial class AutoFollow : IDisposable
         if (search is not null)
         {
             return;
+        }
+
+        if (trapVersion != traps.Version)
+        {
+            trapVersion = traps.Version;
+            if (walking && isMoving.InvokeFunc())
+            {
+                // The current path was found with other traps in mind.
+                goal = null;
+            }
         }
 
         if (goal is { } previous)

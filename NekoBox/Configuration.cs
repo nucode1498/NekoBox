@@ -41,6 +41,18 @@ public class Configuration : IPluginConfiguration
     /// <summary>The mount auto-follow uses. Zero means Mount Roulette.</summary>
     public uint AutoFollowMountId { get; set; }
 
+    /// <summary>Whether MappingTheRealm's routes keep away from the possible traps Palantir knows of.</summary>
+    public bool AvoidTraps { get; set; } = true;
+
+    /// <summary>In yalms. Traps further away than this are left out until the character gets closer.</summary>
+    public float TrapRange
+    {
+        get => trapRange;
+        set => trapRange = Math.Clamp(value, TrapAvoidance.MinRange, TrapAvoidance.MaxRange);
+    }
+
+    private float trapRange = 50f;
+
     public void Save()
     {
         Plugin.PluginInterface.SavePluginConfig(this);

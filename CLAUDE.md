@@ -6,7 +6,7 @@ A Dalamud (FFXIV) plugin for multiboxing over the internet. A host creates a lob
 
 ## Layout
 
-- `NekoBox/`: the plugin. `Lobby/LobbyClient.cs` is the network client (keep it free of Dalamud types, the tests compile it), `Lobby/CommandRunner.cs` runs the host's commands, `AutoFollow*.cs` follows a party member over IPC: MappingTheRealm calculates paths, which are walked through the legacy `vnavmesh.Path.*` calls it still answers, because a new route of its own stops movement before starting. When they are out of sight, far away or unreachable, it asks the member's client for their location (`Lobby/LocationSharing.cs` answers, to party members only) and runs `/mtr travel`; MappingTheRealm refuses other movement until that ends. `Windows/` is the UI.
+- `NekoBox/`: the plugin. `Lobby/LobbyClient.cs` is the network client (keep it free of Dalamud types, the tests compile it), `Lobby/CommandRunner.cs` runs the host's commands, `AutoFollow*.cs` follows a party member over IPC: MappingTheRealm calculates paths, which are walked through the legacy `vnavmesh.Path.*` calls it still answers, because a new route of its own stops movement before starting. When they are out of sight, far away or unreachable, it asks the member's client for their location (`Lobby/LocationSharing.cs` answers, to party members only) and runs `/mtr travel`; MappingTheRealm refuses other movement until that ends. `TrapAvoidance.cs` gives Palantir's possible deep dungeon traps to MappingTheRealm as avoidance areas, and `TrapRooms.cs` groups them into rooms (keep it free of Dalamud types, the tests compile it). `Windows/` is the UI.
 - `NekoBox.Common/`: the protocol shared by plugin and server (hub interfaces, records, join codes, command validation).
 - `Data/cat.png`: the window background, embedded in the plugin. `Data/cat-small.png` is a 40 pixel copy for the server info bar (`Windows/ServerBarIcon.cs`). The plugin list icon is a separate copy in `MyDalamudPlugins`.
 - `NekoBox.Server/`: ASP.NET Core SignalR server. `LobbyStore.cs` holds all lobby rules in memory, `LobbyHub.cs` exposes them.
@@ -24,7 +24,7 @@ dotnet run --project NekoBox.Server -c Release    # http://localhost:5210; see R
 ```
 
 - The package (`latest.zip` and `NekoBox.json`) lands in `NekoBox/bin/x64/Release/NekoBox/` for solution builds, but in `NekoBox/bin/Release/NekoBox/` when building the csproj directly. CI expects the `x64` path.
-- Tests cover the server and network client only. The UI and `CommandRunner` have to be checked in game, so say so when a change to them has only been compiled.
+- Tests cover the server, network client and `TrapRooms` only. The UI, `CommandRunner` and `TrapAvoidance` have to be checked in game, so say so when a change to them has only been compiled.
 
 ## Lobby design
 

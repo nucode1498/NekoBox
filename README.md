@@ -22,6 +22,12 @@ It only follows members of your own party, and not in a cross-world party. When 
 
 MappingTheRealm picks the route, including any teleport, and uses the mount and teleport options in its own settings. It does not travel to housing districts this way, and nobody answers from inside a duty. Teleports cost gil. If they cast Teleport while in sight, auto-follow waits, then accepts a teleport offer that appears within 3 seconds of the cast ending, and carries on following as soon as it arrives. This recognises the offer by the word "teleport", so it works on an English game client only.
 
+In deep dungeons, NekoBox has MappingTheRealm route around the possible traps that Palantir knows of. This needs both plugins, and affects every route MappingTheRealm plans, not only auto-follow's:
+
+- It covers traps within 50 yalms, which can be changed in Settings, and moves along with you. Auto-follow finds a new path each time. Other routes, such as `/mtr`, keep the path they started with, so keep those short.
+- The room a floor starts in is left out, and so is the rest of a room once its trap is triggered. After Sight or Safety, only traps in view count.
+- MappingTheRealm rounds four traps per route at most. Past that, or when a trap covers the only way, it walks straight through.
+
 It uses the server at `https://nekobox-iwn7.onrender.com` unless you change it in Settings. To run your own, see below.
 
 ## Run the server on your PC
